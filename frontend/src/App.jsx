@@ -499,6 +499,7 @@ export default function App() {
                     user={user}
                     token={token}
                     onProfileUpdated={(updatedUser) => setUser(updatedUser)}
+                    onSelectPeer={openPeerProfile}
                   />
                   <VerificationSection
                     user={user}

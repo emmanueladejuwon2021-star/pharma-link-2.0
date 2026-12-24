@@ -11,13 +11,16 @@ import {
   ExternalLink,
   Users,
   UserPlus,
-  UserCheck
+  UserCheck,
+  X
 } from 'lucide-react';
 import {
   getMyProfile,
   updateMyProfile,
   listStudentDirectory,
-  toggleFollowUser
+  toggleFollowUser,
+  fetchFollowers,
+  fetchFollowing
 } from '../api/profile';
 import { FALLBACK_USERS } from '../data/mockFallbackData';
 
@@ -31,7 +34,38 @@ const DEPARTMENTS = [
 
 const ELIGIBLE_LEVELS = ['200L', '300L', '400L', '500L'];
 
-export default function ProfileSection({ user, token, onProfileUpdated }) {
+const DEMO_PEERS = [
+  {
+    _id: 'demo-peer-1',
+    fullName: 'Babatunde Fashola',
+    matricNumber: '190805124',
+    level: '400L',
+    department: 'PCT',
+    bio: 'Pharmaceutics & formulation enthusiast.',
+    interests: ['Emulsions', 'Drug Delivery'],
+    stats: { postsCount: 5, materialsCount: 2, reputationPoints: 30, followersCount: 12, followingCount: 8 },
+    followersCount: 12,
+    followingCount: 8,
+    isFollowing: false,
+    verificationStatus: 'verified'
+  },
+  {
+    _id: 'demo-peer-2',
+    fullName: 'Amina Bello',
+    matricNumber: '190805125',
+    level: '400L',
+    department: 'CPH',
+    bio: 'Clinical pharmacokinetics & hospital pharmacy.',
+    interests: ['Clinical PK', 'Therapeutics'],
+    stats: { postsCount: 3, materialsCount: 1, reputationPoints: 18, followersCount: 9, followingCount: 6 },
+    followersCount: 9,
+    followingCount: 6,
+    isFollowing: false,
+    verificationStatus: 'verified'
+  }
+];
+
+export default function ProfileSection({ user, token, onProfileUpdated, onSelectPeer = null }) {
   const [activeTab, setActiveTab] = useState('me'); // 'me' | 'directory'
   const [profile, setProfile] = useState(user);
   const [loading, setLoading] = useState(false);
@@ -40,6 +74,11 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
   const [togglingFollow, setTogglingFollow] = useState({});
+
+  // Connections modal state (Followers / Following)
+  const [connectionsModal, setConnectionsModal] = useState(null); // null | 'followers' | 'following'
+  const [connectionsList, setConnectionsList] = useState([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
 
   // Edit form state
   const [formData, setFormData] = useState({
@@ -56,6 +95,7 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
   const [dirLevel, setDirLevel] = useState('all');
   const [dirDept, setDirDept] = useState('all');
   const [dirSearch, setDirSearch] = useState('');
+  const [debouncedDirSearch, setDebouncedDirSearch] = useState('');
 
   const isVerified = Boolean(
     profile?.verificationStatus === 'verified' ||
@@ -112,15 +152,15 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
       setDirLoading(true);
       setError(null);
       if (token?.startsWith('demo-') || !token) {
-        let list = [...FALLBACK_USERS];
+        let list = [...DEMO_PEERS];
         if (dirLevel !== 'all') {
           list = list.filter((s) => s.level === dirLevel);
         }
         if (dirDept !== 'all') {
           list = list.filter((s) => s.department === dirDept);
         }
-        if (dirSearch.trim()) {
-          const q = dirSearch.toLowerCase();
+        if (debouncedDirSearch.trim()) {
+          const q = debouncedDirSearch.toLowerCase();
           list = list.filter(
             (s) =>
               s.fullName?.toLowerCase().includes(q) ||
@@ -133,7 +173,7 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
       const data = await listStudentDirectory(token, {
         level: dirLevel,
         department: dirDept,
-        search: dirSearch
+        search: debouncedDirSearch
       });
       setDirectory(data.students || []);
     } catch (err) {
@@ -144,8 +184,8 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
       if (dirDept !== 'all') {
         list = list.filter((s) => s.department === dirDept);
       }
-      if (dirSearch.trim()) {
-        const q = dirSearch.toLowerCase();
+      if (debouncedDirSearch.trim()) {
+        const q = debouncedDirSearch.toLowerCase();
         list = list.filter(
           (s) =>
             s.fullName?.toLowerCase().includes(q) ||
@@ -159,6 +199,17 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
   };
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedDirSearch(dirSearch), 250);
+    return () => clearTimeout(timer);
+  }, [dirSearch]);
+
+  useEffect(() => {
+    if (!successMsg) return;
+    const timer = setTimeout(() => setSuccessMsg(null), 3500);
+    return () => clearTimeout(timer);
+  }, [successMsg]);
+
+  useEffect(() => {
     if (token) {
       loadProfile();
     }
@@ -168,7 +219,28 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
     if (activeTab === 'directory' && token) {
       loadDirectory();
     }
-  }, [activeTab, dirLevel, dirDept, dirSearch, token]);
+  }, [activeTab, dirLevel, dirDept, debouncedDirSearch, token]);
+
+  const openConnectionsModal = async (type) => {
+    if (!currentUserId) return;
+    setConnectionsModal(type);
+    setConnectionsList([]);
+    if (token?.startsWith('demo-') || !token) {
+      setConnectionsList(DEMO_PEERS);
+      return;
+    }
+    try {
+      setConnectionsLoading(true);
+      const data = type === 'followers'
+        ? await fetchFollowers(token, currentUserId)
+        : await fetchFollowing(token, currentUserId);
+      setConnectionsList(type === 'followers' ? (data.followers || []) : (data.following || []));
+    } catch (err) {
+      setError(err.message || `Failed to load ${type}.`);
+    } finally {
+      setConnectionsLoading(false);
+    }
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -332,12 +404,16 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
       .toUpperCase();
   };
 
+  const safeExternalUrl = (raw) => {
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || /^(javascript|data|vbscript):/i.test(trimmed)) return null;
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  };
   const deptName = DEPARTMENTS.find((d) => d.code === profile?.department)?.name || '';
-  const linkedinHref = profile?.socialLinks?.linkedin
-    ? (/^https?:\/\//i.test(profile.socialLinks.linkedin) ? profile.socialLinks.linkedin : `https://${profile.socialLinks.linkedin}`)
-    : null;
+  const linkedinHref = safeExternalUrl(profile?.socialLinks?.linkedin);
   const twitterHandle = profile?.socialLinks?.twitter?.trim();
-  const twitterHref = twitterHandle
+  const twitterHref = twitterHandle && !/^(javascript|data|vbscript):/i.test(twitterHandle)
     ? (/^https?:\/\//i.test(twitterHandle) ? twitterHandle : `https://x.com/${twitterHandle.replace(/^@/, '')}`)
     : null;
 
@@ -506,18 +582,32 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
                 </div>
                 <div className="profile-stat-label">Reputation</div>
               </div>
-              <div className="profile-stat-cell" data-testid="profile-stat-followers">
+              <button
+                type="button"
+                onClick={() => openConnectionsModal('followers')}
+                className="profile-stat-cell"
+                style={{ background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}
+                title="View followers"
+                data-testid="profile-stat-followers"
+              >
                 <div className="profile-stat-val" style={{ color: 'var(--primary)' }}>
                   {profile?.stats?.followersCount !== undefined ? profile.stats.followersCount : (profile?.followersCount || 0)}
                 </div>
                 <div className="profile-stat-label">Followers</div>
-              </div>
-              <div className="profile-stat-cell" data-testid="profile-stat-following">
+              </button>
+              <button
+                type="button"
+                onClick={() => openConnectionsModal('following')}
+                className="profile-stat-cell"
+                style={{ background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}
+                title="View following"
+                data-testid="profile-stat-following"
+              >
                 <div className="profile-stat-val" style={{ color: 'var(--secondary)' }}>
                   {profile?.stats?.followingCount !== undefined ? profile.stats.followingCount : (profile?.followingCount || 0)}
                 </div>
                 <div className="profile-stat-label">Following</div>
-              </div>
+              </button>
             </div>
           </div>
 
@@ -651,16 +741,30 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
               <div style={{ position: 'relative', flex: '1 1 180px', minWidth: 0 }}>
                 <Search
                   size={14}
-                  style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+                  style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }}
                 />
                 <input
                   type="text"
                   placeholder="Search peers by name or matric..."
                   value={dirSearch}
                   onChange={(e) => setDirSearch(e.target.value)}
-                  style={{ width: '100%', paddingLeft: '30px' }}
+                  style={{ width: '100%', paddingLeft: '30px', paddingRight: dirSearch ? '28px' : undefined }}
                   data-testid="dir-search-input"
                 />
+                {dirSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDirSearch('');
+                      setDebouncedDirSearch('');
+                    }}
+                    aria-label="Clear directory search"
+                    style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px' }}
+                    data-testid="dir-search-clear"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -671,7 +775,23 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
             </div>
           ) : directory.length === 0 ? (
             <div className="card" style={{ textAlign: 'center', padding: '28px', color: 'var(--text-muted)', fontSize: '13px' }}>
-              No pharmacy students found matching the selected filters.
+              <p style={{ margin: '0 0 10px 0' }}>No pharmacy students found matching the selected filters.</p>
+              {(dirLevel !== 'all' || dirDept !== 'all' || dirSearch.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirLevel('all');
+                    setDirDept('all');
+                    setDirSearch('');
+                    setDebouncedDirSearch('');
+                  }}
+                  className="btn-secondary"
+                  style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '8px' }}
+                  data-testid="dir-reset-filters-btn"
+                >
+                  Reset filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="feature-grid" style={{ marginTop: 0 }} data-testid="directory-grid">
@@ -710,7 +830,13 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
                         </div>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                            <strong style={{ fontSize: '13.5px', color: 'var(--text-main)' }}>{student.fullName}</strong>
+                            <button
+                              type="button"
+                              onClick={() => onSelectPeer && onSelectPeer(student)}
+                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '13.5px', fontWeight: 700, color: 'var(--text-main)', cursor: onSelectPeer ? 'pointer' : 'default', textAlign: 'left' }}
+                            >
+                              {student.fullName}
+                            </button>
                             {student.verificationStatus === 'verified' && (
                               <CheckCircle2 size={13} color="var(--success)" style={{ flexShrink: 0 }} />
                             )}
@@ -793,6 +919,84 @@ export default function ProfileSection({ user, token, onProfileUpdated }) {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Followers / Following Modal */}
+      {connectionsModal && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConnectionsModal(null);
+          }}
+          data-testid="connections-modal-backdrop"
+        >
+          <div className="modal-container" style={{ maxWidth: '420px' }} data-testid="connections-modal">
+            <div className="modal-header">
+              <div className="modal-title" style={{ textTransform: 'capitalize' }}>
+                <Users size={16} color="var(--primary)" />
+                <span>{connectionsModal}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConnectionsModal(null)}
+                className="btn-icon-close"
+                aria-label="Close connections modal"
+                data-testid="close-connections-modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ maxHeight: '360px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {connectionsLoading ? (
+                <div style={{ textAlign: 'center', padding: '20px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Loading {connectionsModal}...
+                </div>
+              ) : connectionsList.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '24px 12px', fontSize: '12.5px', color: 'var(--text-muted)' }} data-testid="connections-empty">
+                  {connectionsModal === 'followers'
+                    ? 'No followers yet.'
+                    : 'Not following anyone yet. Browse the Student Directory to connect with classmates.'}
+                </div>
+              ) : (
+                connectionsList.map((peer) => (
+                  <button
+                    key={peer._id || peer.id}
+                    type="button"
+                    onClick={() => {
+                      setConnectionsModal(null);
+                      if (onSelectPeer) onSelectPeer(peer);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface-muted)',
+                      cursor: onSelectPeer ? 'pointer' : 'default',
+                      textAlign: 'left',
+                      width: '100%'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--primary)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '12px', flexShrink: 0 }}>
+                        {getInitials(peer.fullName)}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>{peer.fullName}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          {peer.level}{peer.department ? ` • ${peer.department}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
