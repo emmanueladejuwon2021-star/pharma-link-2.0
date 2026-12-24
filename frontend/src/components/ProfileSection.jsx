@@ -86,7 +86,8 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
     department: user?.department || '',
     interests: user?.interests ? user.interests.join(', ') : '',
     linkedin: user?.socialLinks?.linkedin || '',
-    twitter: user?.socialLinks?.twitter || ''
+    twitter: user?.socialLinks?.twitter || '',
+    github: user?.socialLinks?.github || ''
   });
 
   // Directory state
@@ -210,6 +211,15 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
   }, [successMsg]);
 
   useEffect(() => {
+    if (!connectionsModal) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setConnectionsModal(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [connectionsModal]);
+
+  useEffect(() => {
     if (token) {
       loadProfile();
     }
@@ -261,7 +271,8 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
           interests: parsedInterests,
           socialLinks: {
             linkedin: formData.linkedin,
-            twitter: formData.twitter
+            twitter: formData.twitter,
+            github: formData.github
           }
         };
         setProfile(updated);
@@ -279,7 +290,8 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
         interests: parsedInterests,
         socialLinks: {
           linkedin: formData.linkedin,
-          twitter: formData.twitter
+          twitter: formData.twitter,
+          github: formData.github
         }
       });
 
@@ -416,6 +428,10 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
   const twitterHref = twitterHandle && !/^(javascript|data|vbscript):/i.test(twitterHandle)
     ? (/^https?:\/\//i.test(twitterHandle) ? twitterHandle : `https://x.com/${twitterHandle.replace(/^@/, '')}`)
     : null;
+  const githubHandle = profile?.socialLinks?.github?.trim();
+  const githubHref = githubHandle && !/^(javascript|data|vbscript):/i.test(githubHandle)
+    ? (/^https?:\/\//i.test(githubHandle) ? githubHandle : `https://github.com/${githubHandle.replace(/^@/, '')}`)
+    : null;
 
   return (
     <div className="profile-shell" data-testid="profile-section">
@@ -449,7 +465,17 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
         {activeTab === 'me' && (
           <button
             type="button"
-            onClick={() => setEditing(!editing)}
+            onClick={() => {
+              setFormData({
+                bio: profile?.bio || '',
+                department: profile?.department || '',
+                interests: profile?.interests ? profile.interests.join(', ') : '',
+                linkedin: profile?.socialLinks?.linkedin || '',
+                twitter: profile?.socialLinks?.twitter || '',
+                github: profile?.socialLinks?.github || ''
+              });
+              setEditing(!editing);
+            }}
             className={editing ? 'btn-secondary' : 'btn-primary'}
             data-testid="edit-profile-btn"
           >
@@ -545,7 +571,7 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
                 ) : null}
 
                 {/* Optional Social Links */}
-                {(linkedinHref || twitterHref) && (
+                {(linkedinHref || twitterHref || githubHref) && (
                   <div className="profile-links-row">
                     {linkedinHref && (
                       <a href={linkedinHref} target="_blank" rel="noopener noreferrer">
@@ -555,6 +581,11 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
                     {twitterHref && (
                       <a href={twitterHref} target="_blank" rel="noopener noreferrer">
                         <ExternalLink size={12} /> {twitterHandle.startsWith('@') ? twitterHandle : 'Twitter / X'}
+                      </a>
+                    )}
+                    {githubHref && (
+                      <a href={githubHref} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink size={12} /> GitHub
                       </a>
                     )}
                   </div>
@@ -654,7 +685,7 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
               </div>
 
               <div className="form-group">
-                <label>Academic & Research Interests (Comma-separated)</label>
+                <label>Academic & Research Interests (Comma-separated, max 10)</label>
                 <input
                   type="text"
                   placeholder="e.g. Clinical Pharmacokinetics, Drug Design, Phytotherapy"
@@ -681,6 +712,16 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
                     placeholder="@handle"
                     value={formData.twitter}
                     onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
+                  />
+                </div>
+                <div className="form-group flex-1">
+                  <label>GitHub Profile</label>
+                  <input
+                    type="text"
+                    placeholder="https://github.com/username"
+                    value={formData.github}
+                    onChange={(e) => setFormData({ ...formData, github: e.target.value })}
+                    data-testid="profile-github-input"
                   />
                 </div>
               </div>
