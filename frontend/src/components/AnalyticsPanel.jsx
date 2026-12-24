@@ -18,8 +18,17 @@ const METRICS = [
   'verifications'
 ];
 
-export default function AnalyticsPanel({ token }) {
-  const [summary, setSummary] = useState(null);
+const DEMO_SUMMARY = {
+  users: { total: 0, suspended: 0 },
+  posts: { total: 0, views: 0 },
+  materials: { total: 0, downloads: 0 },
+  engagement: { comments: 0, likes: 0 },
+  reports: { total: 0, byStatus: { pending: 0 } }
+};
+
+export default function AnalyticsPanel({ token, embedded = false }) {
+  const isDemo = !token || token.startsWith('demo-');
+  const [summary, setSummary] = useState(isDemo ? DEMO_SUMMARY : null);
   const [metric, setMetric] = useState('users');
   const [days, setDays] = useState(30);
   const [points, setPoints] = useState([]);
@@ -28,6 +37,11 @@ export default function AnalyticsPanel({ token }) {
   const [error, setError] = useState('');
 
   async function loadSummary() {
+    if (isDemo) {
+      setSummary(DEMO_SUMMARY);
+      setError('');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -41,6 +55,10 @@ export default function AnalyticsPanel({ token }) {
   }
 
   async function loadSeries(selectedMetric = metric, selectedDays = days) {
+    if (isDemo) {
+      setPoints([]);
+      return;
+    }
     try {
       const data = await fetchAnalyticsTimeSeries({
         metric: selectedMetric,
@@ -54,16 +72,15 @@ export default function AnalyticsPanel({ token }) {
   }
 
   useEffect(() => {
-    if (!token) return;
     loadSummary();
   }, [token]);
 
   useEffect(() => {
-    if (!token) return;
     loadSeries(metric, days);
   }, [token, metric, days]);
 
   async function handleExport(dataset) {
+    if (isDemo) return;
     setExporting(true);
     setError('');
     try {
@@ -87,102 +104,107 @@ export default function AnalyticsPanel({ token }) {
   const maxCount = Math.max(1, ...points.map((p) => p.count));
 
   return (
-    <div data-testid="analytics-panel">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', gap: '12px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <BarChart3 size={20} />
-          <h3 style={{ margin: 0 }}>Platform Analytics</h3>
+    <div className={embedded ? '' : 'admin-workspace'} data-testid="analytics-panel">
+      <div className="admin-section-head">
+        <div className="admin-section-title-group">
+          <h3 className="admin-section-title">
+            <BarChart3 size={17} color="var(--primary)" />
+            Platform Analytics
+          </h3>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="admin-section-actions">
           <button
             type="button"
-            className="btn-secondary"
-            onClick={() => { loadSummary(); loadSeries(); }}
-            disabled={loading}
+            className="btn-secondary btn-sm"
+            onClick={() => {
+              loadSummary();
+              loadSeries();
+            }}
+            disabled={loading || isDemo}
           >
-            <RefreshCw size={14} /> Refresh
+            <RefreshCw size={13} /> Refresh
           </button>
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-secondary btn-sm"
             onClick={() => handleExport('summary')}
-            disabled={exporting || !token}
+            disabled={exporting || isDemo}
           >
-            <Download size={14} /> Export Summary CSV
+            <Download size={13} /> Summary CSV
           </button>
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-secondary btn-sm"
             onClick={() => handleExport(metric)}
-            disabled={exporting || !token}
+            disabled={exporting || isDemo}
           >
-            <Download size={14} /> Export {metric} CSV
+            <Download size={13} /> Export {metric}
           </button>
         </div>
       </div>
 
+      {isDemo && (
+        <div className="admin-demo-note" data-testid="analytics-demo-note">
+          Demo preview mode: sign in with a live administrator account to view real-time trends and export CSV reports.
+        </div>
+      )}
+
       {error && (
-        <div className="alert-box error" style={{ marginBottom: '16px' }}>
+        <div className="alert-box error" style={{ marginBottom: '12px' }}>
           {error}
         </div>
       )}
 
       {loading && !summary ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '24px 0' }}>
-          <Loader2 size={18} className="spin" /> Loading analytics...
+        <div className="admin-loading">
+          <Loader2 size={18} className="admin-spin" />
+          <span>Loading analytics...</span>
         </div>
       ) : summary ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
-          <div className="card" style={{ padding: '12px' }}>
-            <div style={{ fontSize: '12px', opacity: 0.7 }}>Users</div>
-            <div style={{ fontSize: '24px', fontWeight: 700 }}>{summary.users?.total ?? 0}</div>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>Suspended: {summary.users?.suspended ?? 0}</div>
+        <div className="admin-analytics-grid">
+          <div className="admin-stat-tile">
+            <span className="admin-stat-label">Users</span>
+            <span className="admin-stat-value">{summary.users?.total ?? 0}</span>
+            <span className="admin-stat-sub">Suspended: {summary.users?.suspended ?? 0}</span>
           </div>
-          <div className="card" style={{ padding: '12px' }}>
-            <div style={{ fontSize: '12px', opacity: 0.7 }}>Posts</div>
-            <div style={{ fontSize: '24px', fontWeight: 700 }}>{summary.posts?.total ?? 0}</div>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>Views: {summary.posts?.views ?? 0}</div>
+          <div className="admin-stat-tile">
+            <span className="admin-stat-label">Posts</span>
+            <span className="admin-stat-value">{summary.posts?.total ?? 0}</span>
+            <span className="admin-stat-sub">Views: {summary.posts?.views ?? 0}</span>
           </div>
-          <div className="card" style={{ padding: '12px' }}>
-            <div style={{ fontSize: '12px', opacity: 0.7 }}>Materials</div>
-            <div style={{ fontSize: '24px', fontWeight: 700 }}>{summary.materials?.total ?? 0}</div>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>Downloads: {summary.materials?.downloads ?? 0}</div>
+          <div className="admin-stat-tile">
+            <span className="admin-stat-label">Materials</span>
+            <span className="admin-stat-value">{summary.materials?.total ?? 0}</span>
+            <span className="admin-stat-sub">Downloads: {summary.materials?.downloads ?? 0}</span>
           </div>
-          <div className="card" style={{ padding: '12px' }}>
-            <div style={{ fontSize: '12px', opacity: 0.7 }}>Engagement</div>
-            <div style={{ fontSize: '24px', fontWeight: 700 }}>
+          <div className="admin-stat-tile">
+            <span className="admin-stat-label">Engagement</span>
+            <span className="admin-stat-value">
               {(summary.engagement?.comments ?? 0) + (summary.engagement?.likes ?? 0)}
-            </div>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>
-              {summary.engagement?.comments ?? 0} comments · {summary.engagement?.likes ?? 0} likes
-            </div>
+            </span>
+            <span className="admin-stat-sub">
+              {summary.engagement?.comments ?? 0} comments &middot; {summary.engagement?.likes ?? 0} likes
+            </span>
           </div>
-          <div className="card" style={{ padding: '12px' }}>
-            <div style={{ fontSize: '12px', opacity: 0.7 }}>Reports</div>
-            <div style={{ fontSize: '24px', fontWeight: 700 }}>{summary.reports?.total ?? 0}</div>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>
+          <div className="admin-stat-tile">
+            <span className="admin-stat-label">Reports</span>
+            <span className="admin-stat-value">{summary.reports?.total ?? 0}</span>
+            <span className="admin-stat-sub">
               Pending: {summary.reports?.byStatus?.pending ?? 0}
-            </div>
+            </span>
           </div>
         </div>
       ) : null}
 
-      <div className="card" style={{ padding: '16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '12px', flexWrap: 'wrap' }}>
-          <h4 style={{ margin: 0 }}>Activity Time Series</h4>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <div className="admin-chart-panel">
+        <div className="admin-chart-head">
+          <h4 className="admin-chart-title">Activity Time Series</h4>
+          <div className="admin-section-actions">
             <select
               value={metric}
               onChange={(e) => setMetric(e.target.value)}
               aria-label="Metric"
-              style={{
-                background: 'var(--input-bg)',
-                color: 'var(--text-main)',
-                border: '1px solid var(--border)',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '13px'
-              }}
+              className="admin-select"
             >
               {METRICS.map((m) => (
                 <option key={m} value={m}>{m}</option>
@@ -192,14 +214,7 @@ export default function AnalyticsPanel({ token }) {
               value={days}
               onChange={(e) => setDays(Number(e.target.value))}
               aria-label="Days"
-              style={{
-                background: 'var(--input-bg)',
-                color: 'var(--text-main)',
-                border: '1px solid var(--border)',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '13px'
-              }}
+              className="admin-select"
             >
               <option value={7}>Last 7 days</option>
               <option value={14}>Last 14 days</option>
@@ -210,31 +225,23 @@ export default function AnalyticsPanel({ token }) {
         </div>
 
         {points.length === 0 ? (
-          <p style={{ opacity: 0.7, margin: 0 }}>No time-series data available.</p>
+          <p className="admin-row-meta" style={{ margin: 0 }}>
+            No time-series data available yet.
+          </p>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '140px', overflowX: 'auto', paddingBottom: '4px' }}>
+          <div className="admin-chart-bars">
             {points.map((p) => {
               const heightPct = Math.round((p.count / maxCount) * 100);
               return (
                 <div
                   key={p.date}
                   title={`${p.date}: ${p.count}`}
-                  style={{
-                    flex: '1 0 12px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    height: '100%'
-                  }}
+                  className="admin-chart-col"
                 >
                   <div
+                    className="admin-chart-bar"
                     style={{
-                      width: '100%',
-                      maxWidth: '28px',
                       height: `${Math.max(heightPct, p.count > 0 ? 8 : 2)}%`,
-                      background: 'var(--primary, #0f766e)',
-                      borderRadius: '4px 4px 0 0',
                       opacity: p.count > 0 ? 1 : 0.25
                     }}
                   />

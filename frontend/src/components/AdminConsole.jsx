@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ShieldAlert,
   Users,
@@ -19,7 +19,12 @@ import {
   HelpCircle,
   GraduationCap,
   X,
-  Send
+  Send,
+  ChevronDown,
+  SlidersHorizontal,
+  Plus,
+  BarChart3,
+  Edit3
 } from 'lucide-react';
 import {
   fetchAdminMetrics,
@@ -55,6 +60,26 @@ import {
 const LEVELS = ['200L', '300L', '400L', '500L'];
 const DEPARTMENTS = ['CPH', 'PCH', 'PCT', 'PCG', 'PCL'];
 
+const SECONDARY_TOOL_LABELS = {
+  support: 'Support',
+  academic: 'Courses & Sessions',
+  broadcast: 'Broadcast',
+  audit: 'Audit Log'
+};
+
+const AUDIT_ACTION_LABELS = {
+  user_role_updated: 'Role updated',
+  user_suspended: 'User suspended',
+  user_unsuspended: 'User restored',
+  verifications_bulk_approved: 'Bulk approved',
+  verifications_bulk_rejected: 'Bulk rejected',
+  verification_approved: 'Approved',
+  verification_rejected: 'Rejected',
+  report_resolved: 'Report resolved',
+  report_dismissed: 'Report dismissed',
+  broadcast_sent: 'Broadcast sent'
+};
+
 function isSafePreviewUrl(url) {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
@@ -67,11 +92,34 @@ function isSafePreviewUrl(url) {
   }
 }
 
+function getVerifBadgeClass(status) {
+  if (status === 'verified') return 'admin-pill success';
+  if (status === 'pending') return 'admin-pill warn';
+  if (status === 'rejected') return 'admin-pill danger';
+  return 'admin-pill';
+}
+
+function getTicketBadgeClass(status) {
+  if (status === 'resolved') return 'admin-pill success upper';
+  if (status === 'in_progress') return 'admin-pill info upper';
+  return 'admin-pill warn upper';
+}
+
+function formatRoleLabel(role) {
+  if (role === 'pans_exec') return 'PANS Exec';
+  if (role === 'moderator') return 'Moderator';
+  if (role === 'admin') return 'Admin';
+  return 'Student';
+}
+
 export default function AdminConsole({ token, currentUser }) {
   const isStaff = currentUser && (currentUser.role === 'admin' || currentUser.role === 'moderator');
   const isAdmin = currentUser?.role === 'admin';
 
   const [activeTab, setActiveTab] = useState('verifications');
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef(null);
+
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -93,6 +141,7 @@ export default function AdminConsole({ token, currentUser }) {
   const [userRole, setUserRole] = useState('all');
   const [userVerif, setUserVerif] = useState('all');
   const [userSuspended, setUserSuspended] = useState('all');
+  const [showUserFilters, setShowUserFilters] = useState(false);
   const [userPage, setUserPage] = useState(1);
   const [userTotalPages, setUserTotalPages] = useState(1);
 
@@ -110,10 +159,15 @@ export default function AdminConsole({ token, currentUser }) {
   const [tickets, setTickets] = useState([]);
   const [ticketStatusFilter, setTicketStatusFilter] = useState('all');
   const [ticketReplies, setTicketReplies] = useState({});
+  const [editingTicketIds, setEditingTicketIds] = useState([]);
 
   // Academic Session & Courses State
   const [sessions, setSessions] = useState([]);
   const [courses, setCourses] = useState([]);
+  const [academicSubTab, setAcademicSubTab] = useState('courses');
+  const [showAddSessionForm, setShowAddSessionForm] = useState(false);
+  const [showAddCourseForm, setShowAddCourseForm] = useState(false);
+  const [courseSearch, setCourseSearch] = useState('');
   const [newSessionName, setNewSessionName] = useState('');
   const [newSessionSemester, setNewSessionSemester] = useState('First Semester');
   const [newCourse, setNewCourse] = useState({ code: '', title: '', department: 'CPH', level: '300L', semester: 'First Semester', units: 2 });
@@ -124,6 +178,14 @@ export default function AdminConsole({ token, currentUser }) {
   const [broadcastDept, setBroadcastDept] = useState('all');
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
 
+  const selectTab = (tab) => {
+    setActiveTab(tab);
+    setToolsMenuOpen(false);
+    setError('');
+    setSelectedVerifications([]);
+    setSelectedReports([]);
+  };
+
   useEffect(() => {
     if (!successMsg) return;
     const t = setTimeout(() => setSuccessMsg(''), 4000);
@@ -131,16 +193,28 @@ export default function AdminConsole({ token, currentUser }) {
   }, [successMsg]);
 
   useEffect(() => {
-    if (!previewDoc && !rejectModal) return;
+    if (!previewDoc && !rejectModal && !toolsMenuOpen) return;
     const onKey = (e) => {
       if (e.key === 'Escape') {
         if (rejectModal) setRejectModal(null);
         else if (previewDoc) setPreviewDoc(null);
+        else if (toolsMenuOpen) setToolsMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [previewDoc, rejectModal]);
+  }, [previewDoc, rejectModal, toolsMenuOpen]);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [toolsMenuOpen]);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -164,7 +238,7 @@ export default function AdminConsole({ token, currentUser }) {
   if (!isStaff) {
     return (
       <div className="card" data-testid="admin-access-denied">
-        <div className="alert-box error" style={{ margin: 0 }}>
+        <div className="alert-box error admin-alert">
           <ShieldAlert size={18} />
           <span>
             Access Denied: The BD-Pharm Administration Console requires Faculty Administrator or Moderator privileges.
@@ -205,14 +279,15 @@ export default function AdminConsole({ token, currentUser }) {
     }
   }
 
-  async function loadUsers(targetPage = userPage) {
+  async function loadUsers(targetPage = userPage, searchOverride) {
+    const queryText = searchOverride !== undefined ? searchOverride : userSearch;
     try {
       setLoading(true);
       setError('');
       if (token?.startsWith('demo-') || !token) {
         let list = [...FALLBACK_USERS];
-        if (userSearch.trim()) {
-          const q = userSearch.toLowerCase();
+        if (queryText.trim()) {
+          const q = queryText.toLowerCase();
           list = list.filter(
             (u) =>
               u.fullName?.toLowerCase().includes(q) ||
@@ -226,7 +301,7 @@ export default function AdminConsole({ token, currentUser }) {
         return;
       }
       const data = await fetchPlatformUsers({
-        search: userSearch.trim() || undefined,
+        search: queryText.trim() || undefined,
         level: userLevel,
         department: userDept,
         role: userRole,
@@ -493,7 +568,10 @@ export default function AdminConsole({ token, currentUser }) {
       const adminResponse = (ticketReplies[ticketId] || '').trim();
       const res = await updateTicket(ticketId, { status, adminResponse: adminResponse || undefined }, { token });
       setTickets((prev) => prev.map((t) => (t._id === ticketId ? (res.ticket || { ...t, status, adminResponse }) : t)));
-      setSuccessMsg(`Ticket marked as ${status}.`);
+      if (status === 'resolved') {
+        setEditingTicketIds((prev) => prev.filter((id) => id !== ticketId));
+      }
+      setSuccessMsg(`Ticket marked as ${status.replace('_', ' ')}.`);
     } catch (err) {
       setError(err.message || 'Failed to update ticket.');
     } finally {
@@ -511,6 +589,7 @@ export default function AdminConsole({ token, currentUser }) {
       setError('');
       await createAcademicSession(token, { name: newSessionName.trim(), currentSemester: newSessionSemester });
       setNewSessionName('');
+      setShowAddSessionForm(false);
       setSuccessMsg('Academic session created.');
       loadAcademic();
     } catch (err) {
@@ -540,6 +619,7 @@ export default function AdminConsole({ token, currentUser }) {
       setError('');
       await createCourse(token, { ...newCourse, code, units: Number(newCourse.units) || 2 });
       setNewCourse({ code: '', title: '', department: 'CPH', level: '300L', semester: 'First Semester', units: 2 });
+      setShowAddCourseForm(false);
       setSuccessMsg('Course added to catalog.');
       loadAcademic();
     } catch (err) {
@@ -583,150 +663,324 @@ export default function AdminConsole({ token, currentUser }) {
     }
   }
 
+  const resetUserFilters = () => {
+    setUserLevel('all');
+    setUserDept('all');
+    setUserRole('all');
+    setUserVerif('all');
+    setUserSuspended('all');
+  };
+
+  const activeUserFilters = [
+    userLevel !== 'all' && { key: 'level', label: `Level: ${userLevel}`, clear: () => setUserLevel('all') },
+    userDept !== 'all' && { key: 'dept', label: `Dept: ${userDept}`, clear: () => setUserDept('all') },
+    userRole !== 'all' && { key: 'role', label: `Role: ${formatRoleLabel(userRole)}`, clear: () => setUserRole('all') },
+    userVerif !== 'all' && { key: 'verif', label: `Verification: ${userVerif}`, clear: () => setUserVerif('all') },
+    userSuspended !== 'all' && {
+      key: 'suspended',
+      label: `Status: ${userSuspended === 'true' ? 'Suspended' : 'Active'}`,
+      clear: () => setUserSuspended('all')
+    }
+  ].filter(Boolean);
+
+  const totalStudents = metrics?.totalStudents ?? metrics?.totalUsers ?? 0;
+  const verifiedStudents = metrics?.verifiedStudents ?? 0;
+  const verificationRate =
+    metrics?.verificationRate ?? (totalStudents > 0 ? Math.round((verifiedStudents / totalStudents) * 100) : 0);
+  const pendingVerificationsCount = metrics?.pendingVerifications ?? 0;
+  const pendingReportsCount = metrics?.pendingReports ?? metrics?.openReports ?? 0;
+
+  const isSecondaryTabActive = Boolean(SECONDARY_TOOL_LABELS[activeTab]);
   const filteredTickets = ticketStatusFilter === 'all' ? tickets : tickets.filter((t) => t.status === ticketStatusFilter);
+  const filteredCourses = courseSearch.trim()
+    ? courses.filter((c) => {
+        const q = courseSearch.toLowerCase();
+        return (
+          c.code?.toLowerCase().includes(q) ||
+          c.title?.toLowerCase().includes(q) ||
+          c.department?.toLowerCase().includes(q) ||
+          c.level?.toLowerCase().includes(q)
+        );
+      })
+    : courses;
+
+  const audienceLabel = `${broadcastLevel} · ${broadcastDept === 'all' ? 'All Departments' : broadcastDept}`;
 
   return (
-    <div className="card" data-testid="admin-console">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <ShieldAlert size={20} color="var(--primary)" />
-            BD-Pharm Administration Console
-          </h2>
-          <p className="card-subtitle" style={{ margin: 0 }}>
-            Faculty verification governance, user directory controls, content moderation, and operations.
-          </p>
+    <div className="admin-shell" data-testid="admin-console">
+      {/* Unified Header + KPI Strip + Single-Row Navigation */}
+      <div className="admin-top-card">
+        <div className="admin-header">
+          <div className="admin-header-info">
+            <h2 className="admin-title">
+              <ShieldAlert size={19} color="var(--primary)" />
+              Administration Console
+            </h2>
+            <p className="admin-subtitle">
+              Verify students, manage accounts, review reports, and run faculty operations.
+            </p>
+          </div>
+          <span className="admin-role-pill">
+            {isAdmin ? 'Administrator' : 'Moderator'}
+          </span>
         </div>
 
         {metrics && (
-          <div style={{ display: 'flex', gap: '16px', fontSize: '12px', flexWrap: 'wrap' }} data-testid="admin-metrics-banner">
-            <div style={{ background: 'var(--bg-subtle)', padding: '6px 12px', borderRadius: '6px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Students: </span>
-              <strong>{metrics.totalStudents}</strong> ({metrics.verifiedStudents} Verified)
+          <div className="admin-kpi-grid" data-testid="admin-metrics-banner">
+            <div className="admin-kpi-cell">
+              <span className="admin-kpi-label">Total Students</span>
+              <span className="admin-kpi-value">{totalStudents}</span>
+              <span className="admin-kpi-meta">
+                {verifiedStudents} verified ({verificationRate}%)
+              </span>
             </div>
-            <div style={{ background: 'var(--warn-bg)', color: 'var(--warn-text)', padding: '6px 12px', borderRadius: '6px' }}>
-              <span>Pending Docs: </span>
-              <strong>{metrics.pendingVerifications}</strong>
-            </div>
-            <div style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', padding: '6px 12px', borderRadius: '6px' }}>
-              <span>Open Reports: </span>
-              <strong>{metrics.pendingReports}</strong>
-            </div>
+
+            <button
+              type="button"
+              className="admin-kpi-cell"
+              onClick={() => selectTab('verifications')}
+            >
+              <span className="admin-kpi-label">
+                {pendingVerificationsCount > 0 && <span className="admin-kpi-dot warn" />}
+                Pending Verifications
+              </span>
+              <span className="admin-kpi-value">{pendingVerificationsCount}</span>
+              <span className="admin-kpi-meta">Awaiting review</span>
+            </button>
+
+            <button
+              type="button"
+              className="admin-kpi-cell"
+              onClick={() => selectTab('reports')}
+            >
+              <span className="admin-kpi-label">
+                {pendingReportsCount > 0 && <span className="admin-kpi-dot danger" />}
+                Open Reports
+              </span>
+              <span className="admin-kpi-value">{pendingReportsCount}</span>
+              <span className="admin-kpi-meta">Needs moderation</span>
+            </button>
           </div>
         )}
-      </div>
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border)', marginBottom: '16px', overflowX: 'auto' }}>
-        <button
-          onClick={() => setActiveTab('verifications')}
-          className={`admin-nav-tab ${activeTab === 'verifications' ? 'active' : ''}`}
-          data-testid="admin-tab-verifications"
-        >
-          <CheckCircle2 size={14} /> Verifications ({verifications.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('users')}
-          className={`admin-nav-tab ${activeTab === 'users' ? 'active' : ''}`}
-          data-testid="admin-tab-users"
-        >
-          <Users size={14} /> Users
-        </button>
-        <button
-          onClick={() => setActiveTab('reports')}
-          className={`admin-nav-tab ${activeTab === 'reports' ? 'active' : ''}`}
-          data-testid="admin-tab-reports"
-        >
-          <AlertTriangle size={14} /> Reports ({reports.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('support')}
-          className={`admin-nav-tab ${activeTab === 'support' ? 'active' : ''}`}
-          data-testid="admin-tab-support"
-        >
-          <HelpCircle size={14} /> Support
-        </button>
-        {isAdmin && (
-          <button
-            onClick={() => setActiveTab('academic')}
-            className={`admin-nav-tab ${activeTab === 'academic' ? 'active' : ''}`}
-            data-testid="admin-tab-academic"
-          >
-            <GraduationCap size={14} /> Courses & Session
-          </button>
-        )}
-        {isAdmin && (
-          <button
-            onClick={() => setActiveTab('broadcast')}
-            className={`admin-nav-tab ${activeTab === 'broadcast' ? 'active' : ''}`}
-            data-testid="admin-tab-broadcast"
-          >
-            <Megaphone size={14} /> Broadcast
-          </button>
-        )}
-        <button
-          onClick={() => setActiveTab('audit')}
-          className={`admin-nav-tab ${activeTab === 'audit' ? 'active' : ''}`}
-          data-testid="admin-tab-audit"
-        >
-          <History size={14} /> Audit Log
-        </button>
-        {isAdmin && (
-          <button
-            onClick={() => setActiveTab('analytics')}
-            className={`admin-nav-tab ${activeTab === 'analytics' ? 'active' : ''}`}
-            data-testid="admin-tab-analytics"
-          >
-            Analytics
-          </button>
-        )}
+        <div className="admin-nav-bar">
+          <div className="admin-tablist" role="tablist" aria-label="Admin sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'verifications'}
+              onClick={() => selectTab('verifications')}
+              className={`admin-tab ${activeTab === 'verifications' ? 'active' : ''}`}
+              data-testid="admin-tab-verifications"
+            >
+              <CheckCircle2 size={15} />
+              <span>Verifications</span>
+              {verifications.length > 0 && (
+                <span className="admin-tab-count warn">{verifications.length}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'users'}
+              onClick={() => selectTab('users')}
+              className={`admin-tab ${activeTab === 'users' ? 'active' : ''}`}
+              data-testid="admin-tab-users"
+            >
+              <Users size={15} />
+              <span>Users</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'reports'}
+              onClick={() => selectTab('reports')}
+              className={`admin-tab ${activeTab === 'reports' ? 'active' : ''}`}
+              data-testid="admin-tab-reports"
+            >
+              <AlertTriangle size={15} />
+              <span>Reports</span>
+              {reports.length > 0 && (
+                <span className="admin-tab-count danger">{reports.length}</span>
+              )}
+            </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'analytics'}
+                onClick={() => selectTab('analytics')}
+                className={`admin-tab ${activeTab === 'analytics' ? 'active' : ''}`}
+                data-testid="admin-tab-analytics"
+              >
+                <BarChart3 size={15} />
+                <span>Analytics</span>
+              </button>
+            )}
+          </div>
+
+          <div className="admin-more-wrap" ref={toolsMenuRef}>
+            <button
+              type="button"
+              className={`admin-more-btn ${isSecondaryTabActive ? 'is-active' : ''}`}
+              onClick={() => setToolsMenuOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={toolsMenuOpen}
+              data-testid="admin-tools-menu-btn"
+            >
+              <span>{isSecondaryTabActive ? SECONDARY_TOOL_LABELS[activeTab] : 'More'}</span>
+              <ChevronDown size={14} />
+            </button>
+
+            {toolsMenuOpen && (
+              <div className="admin-tools-menu" role="menu" aria-label="Additional admin tools">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => selectTab('support')}
+                  className={`admin-tools-item ${activeTab === 'support' ? 'is-active' : ''}`}
+                  data-testid="admin-tab-support"
+                >
+                  <HelpCircle size={15} />
+                  <span className="admin-tools-item-text">
+                    <span className="admin-tools-item-label">Support Tickets</span>
+                    <span className="admin-tools-item-desc">Reply to and resolve student requests</span>
+                  </span>
+                </button>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => selectTab('academic')}
+                    className={`admin-tools-item ${activeTab === 'academic' ? 'is-active' : ''}`}
+                    data-testid="admin-tab-academic"
+                  >
+                    <GraduationCap size={15} />
+                    <span className="admin-tools-item-text">
+                      <span className="admin-tools-item-label">Courses &amp; Sessions</span>
+                      <span className="admin-tools-item-desc">Manage catalog and active semester</span>
+                    </span>
+                  </button>
+                )}
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => selectTab('broadcast')}
+                    className={`admin-tools-item ${activeTab === 'broadcast' ? 'is-active' : ''}`}
+                    data-testid="admin-tab-broadcast"
+                  >
+                    <Megaphone size={15} />
+                    <span className="admin-tools-item-text">
+                      <span className="admin-tools-item-label">Broadcast Alert</span>
+                      <span className="admin-tools-item-desc">Notify a level or department</span>
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => selectTab('audit')}
+                  className={`admin-tools-item ${activeTab === 'audit' ? 'is-active' : ''}`}
+                  data-testid="admin-tab-audit"
+                >
+                  <History size={15} />
+                  <span className="admin-tools-item-text">
+                    <span className="admin-tools-item-label">Audit Log</span>
+                    <span className="admin-tools-item-desc">Review recent staff actions</span>
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {successMsg && (
-        <div className="alert-box success" style={{ marginBottom: '12px' }} data-testid="admin-success">
+        <div className="alert-box success admin-alert" data-testid="admin-success">
           <CheckCircle size={15} />
           <span>{successMsg}</span>
         </div>
       )}
 
       {error && (
-        <div className="alert-box error" style={{ marginBottom: '12px' }} data-testid="admin-error">
+        <div className="alert-box error admin-alert" data-testid="admin-error">
           <AlertTriangle size={15} />
           <span>{error}</span>
         </div>
       )}
 
-      {loading && (
-        <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }} data-testid="admin-loading">
-          <Loader2 size={24} className="animate-spin" style={{ animation: 'spin 1s linear infinite', margin: '0 auto 8px auto', display: 'block' }} />
-          Loading administrative data...
-        </div>
-      )}
+      {/* Main Workspace Surface */}
+      <div className="admin-workspace">
+        {loading && activeTab !== 'analytics' && activeTab !== 'users' && (
+          <div className="admin-loading" data-testid="admin-loading">
+            <Loader2 size={22} className="admin-spin" />
+            <span>Loading administrative data...</span>
+          </div>
+        )}
 
-      {/* TAB 1: VERIFICATION QUEUE */}
-      {!loading && activeTab === 'verifications' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        {/* TAB 1: VERIFICATION QUEUE */}
+        {!loading && activeTab === 'verifications' && (
+          <div>
+            <div className="admin-section-head">
+              <div className="admin-section-title-group">
+                <h3 className="admin-section-title">Pending Verifications</h3>
+                <span className="admin-section-meta">{verifications.length} in queue</span>
+                {verifications.length > 0 && (
+                  <label className="admin-select-all">
+                    <input
+                      type="checkbox"
+                      className="admin-checkbox"
+                      checked={selectedVerifications.length === verifications.length && verifications.length > 0}
+                      onChange={(e) => setSelectedVerifications(e.target.checked ? verifications.map((v) => v._id) : [])}
+                      data-testid="select-all-verifications"
+                    />
+                    Select all
+                  </label>
+                )}
+              </div>
+
               {verifications.length > 0 && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedVerifications.length === verifications.length && verifications.length > 0}
-                    onChange={(e) => setSelectedVerifications(e.target.checked ? verifications.map((v) => v._id) : [])}
-                    data-testid="select-all-verifications"
-                  />
-                  Select All
-                </label>
+                <div className="admin-section-actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportToCsv(
+                        'pending_verifications.csv',
+                        [
+                          { label: 'Name', get: (r) => r.user?.fullName },
+                          { label: 'Matric', get: (r) => r.user?.matricNumber },
+                          { label: 'Level', get: (r) => r.user?.level },
+                          { label: 'Document Type', key: 'documentType' },
+                          { label: 'Status', key: 'status' }
+                        ],
+                        verifications
+                      )
+                    }
+                    className="btn-secondary btn-sm"
+                    data-testid="export-verifications-csv"
+                  >
+                    <Download size={13} /> Export CSV
+                  </button>
+                </div>
               )}
-              {selectedVerifications.length > 0 && (
-                <>
+            </div>
+
+            {selectedVerifications.length > 0 && (
+              <div className="admin-bulk-bar">
+                <strong>{selectedVerifications.length} selected</strong>
+                <div className="admin-bulk-actions">
                   <button
                     type="button"
                     disabled={bulkProcessing}
                     onClick={handleBulkApproveVerifications}
-                    className="btn-primary"
-                    style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                    className="btn-primary btn-sm"
                     data-testid="bulk-approve-verifications-btn"
                   >
                     Approve Selected ({selectedVerifications.length})
@@ -735,572 +989,950 @@ export default function AdminConsole({ token, currentUser }) {
                     type="button"
                     disabled={bulkProcessing}
                     onClick={() => setRejectModal({ mode: 'bulk', reason: '' })}
-                    className="btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: '11.5px', color: 'var(--danger)' }}
+                    className="btn-secondary btn-sm btn-danger-outline"
                     data-testid="bulk-reject-verifications-btn"
                   >
                     Reject Selected ({selectedVerifications.length})
                   </button>
-                </>
-              )}
-            </div>
-            {verifications.length > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  exportToCsv(
-                    'pending_verifications.csv',
-                    [
-                      { label: 'Name', get: (r) => r.user?.fullName },
-                      { label: 'Matric', get: (r) => r.user?.matricNumber },
-                      { label: 'Level', get: (r) => r.user?.level },
-                      { label: 'Document Type', key: 'documentType' },
-                      { label: 'Status', key: 'status' }
-                    ],
-                    verifications
-                  )
-                }
-                className="btn-secondary"
-                style={{ padding: '4px 10px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                data-testid="export-verifications-csv"
-              >
-                <Download size={12} /> Export CSV
-              </button>
+                  <button
+                    type="button"
+                    className="admin-clear-link"
+                    onClick={() => setSelectedVerifications([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {verifications.length === 0 ? (
+              <div className="admin-empty" data-testid="verifications-empty">
+                No pending verification requests at this time.
+              </div>
+            ) : (
+              <div className="admin-list">
+                {verifications.map((req) => (
+                  <div key={req._id} className="admin-row" data-testid={`verification-item-${req._id}`}>
+                    <div className="admin-row-main">
+                      <input
+                        type="checkbox"
+                        className="admin-checkbox"
+                        checked={selectedVerifications.includes(req._id)}
+                        onChange={(e) =>
+                          setSelectedVerifications((prev) =>
+                            e.target.checked ? [...prev, req._id] : prev.filter((id) => id !== req._id)
+                          )
+                        }
+                        aria-label={`Select ${req.user?.fullName || 'student'}`}
+                      />
+                      <div className="admin-row-content">
+                        <div className="admin-row-title-line">
+                          <span className="admin-row-title">{req.user?.fullName || 'Unknown Student'}</span>
+                          {req.user?.level && <span className="admin-pill info">{req.user.level}</span>}
+                          {req.user?.matricNumber && <span className="admin-pill">{req.user.matricNumber}</span>}
+                        </div>
+                        <p className="admin-row-meta">
+                          {req.documentType} &middot; {req.fileName || 'uploaded_doc'}
+                        </p>
+                        {req.documentUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc({ url: req.documentUrl, name: req.fileName || req.documentType, docType: req.documentType })}
+                            className="admin-inline-link"
+                            data-testid={`view-doc-btn-${req._id}`}
+                          >
+                            <FileText size={13} /> Preview document
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="admin-row-actions">
+                      <button
+                        type="button"
+                        onClick={() => setRejectModal({ mode: 'single', id: req._id, reason: '' })}
+                        disabled={processingId === req._id}
+                        className="btn-secondary btn-sm btn-danger-outline"
+                        data-testid={`reject-verification-btn-${req._id}`}
+                      >
+                        <XCircle size={13} /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApproveVerification(req._id)}
+                        disabled={processingId === req._id}
+                        className="btn-primary btn-sm"
+                        data-testid={`approve-verification-btn-${req._id}`}
+                      >
+                        <CheckCircle size={13} /> Approve
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
+        )}
 
-          {verifications.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)', fontSize: '13px' }} data-testid="verifications-empty">
-              No pending verification requests at this time.
+        {/* TAB 2: USERS DIRECTORY & CONTROLS */}
+        {activeTab === 'users' && (
+          <div>
+            <div className="admin-section-head">
+              <div className="admin-section-title-group">
+                <h3 className="admin-section-title">Student Directory</h3>
+                <span className="admin-section-meta">{users.length} shown</span>
+              </div>
+              <div className="admin-section-actions">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportToCsv(
+                      'pharmalink_users.csv',
+                      [
+                        { label: 'Full Name', key: 'fullName' },
+                        { label: 'Matric Number', key: 'matricNumber' },
+                        { label: 'Email', key: 'email' },
+                        { label: 'Level', key: 'level' },
+                        { label: 'Department', key: 'department' },
+                        { label: 'Role', key: 'role' },
+                        { label: 'Verification', key: 'verificationStatus' },
+                        { label: 'Suspended', get: (u) => (u.isSuspended ? 'Yes' : 'No') }
+                      ],
+                      users
+                    )
+                  }
+                  className="btn-secondary btn-sm"
+                  data-testid="export-users-csv"
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+              </div>
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {verifications.map((req) => (
-                <div key={req._id} className="admin-list-item" data-testid={`verification-item-${req._id}`}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedVerifications.includes(req._id)}
-                      onChange={(e) =>
-                        setSelectedVerifications((prev) =>
-                          e.target.checked ? [...prev, req._id] : prev.filter((id) => id !== req._id)
-                        )
-                      }
-                      style={{ marginTop: '4px' }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '14px' }}>{req.user?.fullName || 'Unknown Student'}</strong>
-                        <span style={{ fontSize: '11px', background: 'var(--indigo-bg)', color: 'var(--indigo-text)', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                          {req.user?.level} &bull; {req.user?.matricNumber}
-                        </span>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                loadUsers(1);
+              }}
+              className="admin-toolbar"
+            >
+              <div className="admin-search-wrap">
+                <Search size={14} className="admin-search-icon" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search by name, matric, or email..."
+                  className="admin-input admin-search-input"
+                  data-testid="user-search-input"
+                />
+                {userSearch && (
+                  <button
+                    type="button"
+                    className="admin-search-clear"
+                    onClick={() => {
+                      setUserSearch('');
+                      loadUsers(1, '');
+                    }}
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              <button type="submit" className="btn-primary btn-sm" data-testid="user-search-btn">
+                Search
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                aria-expanded={showUserFilters}
+                onClick={() => setShowUserFilters((prev) => !prev)}
+                data-testid="user-filters-toggle"
+              >
+                <SlidersHorizontal size={13} />
+                <span>Filters</span>
+                {activeUserFilters.length > 0 && (
+                  <span className="admin-filter-count">{activeUserFilters.length}</span>
+                )}
+              </button>
+            </form>
+
+            {showUserFilters && (
+              <div className="admin-filter-drawer" data-testid="user-filters-drawer">
+                <label className="admin-field">
+                  <span className="admin-field-label">Level</span>
+                  <select value={userLevel} onChange={(e) => setUserLevel(e.target.value)} className="admin-select" data-testid="user-filter-level">
+                    <option value="all">All Levels</option>
+                    {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </label>
+
+                <label className="admin-field">
+                  <span className="admin-field-label">Department</span>
+                  <select value={userDept} onChange={(e) => setUserDept(e.target.value)} className="admin-select" data-testid="user-filter-dept">
+                    <option value="all">All Depts</option>
+                    {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </label>
+
+                <label className="admin-field">
+                  <span className="admin-field-label">Role</span>
+                  <select value={userRole} onChange={(e) => setUserRole(e.target.value)} className="admin-select" data-testid="user-filter-role">
+                    <option value="all">All Roles</option>
+                    <option value="student">Student</option>
+                    <option value="pans_exec">PANS Exec</option>
+                    <option value="moderator">Moderator</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+
+                <label className="admin-field">
+                  <span className="admin-field-label">Verification</span>
+                  <select value={userVerif} onChange={(e) => setUserVerif(e.target.value)} className="admin-select" data-testid="user-filter-verif">
+                    <option value="all">All Verification</option>
+                    <option value="verified">Verified</option>
+                    <option value="pending">Pending</option>
+                    <option value="unverified">Unverified</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </label>
+
+                <label className="admin-field">
+                  <span className="admin-field-label">Account Status</span>
+                  <select value={userSuspended} onChange={(e) => setUserSuspended(e.target.value)} className="admin-select" data-testid="user-filter-suspended">
+                    <option value="all">All Status</option>
+                    <option value="false">Active</option>
+                    <option value="true">Suspended</option>
+                  </select>
+                </label>
+
+                <div className="admin-filter-drawer-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={resetUserFilters}
+                    disabled={activeUserFilters.length === 0}
+                    data-testid="reset-user-filters-btn"
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!showUserFilters && activeUserFilters.length > 0 && (
+              <div className="admin-active-chips" data-testid="user-active-filter-chips">
+                {activeUserFilters.map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    className="admin-filter-chip"
+                    onClick={f.clear}
+                    aria-label={`Remove ${f.label} filter`}
+                  >
+                    <span>{f.label}</span>
+                    <X size={12} />
+                  </button>
+                ))}
+                <button type="button" className="admin-clear-link" onClick={resetUserFilters}>
+                  Clear all
+                </button>
+              </div>
+            )}
+
+            {loading ? (
+              <div className="admin-loading" data-testid="admin-loading">
+                <Loader2 size={22} className="admin-spin" />
+                <span>Loading students...</span>
+              </div>
+            ) : users.length === 0 ? (
+              <div className="admin-empty" data-testid="users-empty">
+                No users found matching criteria.
+              </div>
+            ) : (
+              <div className="admin-list">
+                {users.map((u) => (
+                  <div key={u._id} className="admin-row" data-testid={`user-item-${u._id}`}>
+                    <div className="admin-row-content">
+                      <div className="admin-row-title-line">
+                        <span className="admin-row-title">{u.fullName}</span>
+                        {u.verificationStatus && (
+                          <span className={getVerifBadgeClass(u.verificationStatus)}>
+                            {u.verificationStatus}
+                          </span>
+                        )}
+                        {u.isSuspended && (
+                          <span className="admin-pill danger upper">Suspended</span>
+                        )}
                       </div>
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 6px 0' }}>
-                        Document: <strong>{req.documentType}</strong> ({req.fileName || 'uploaded_doc'})
+                      <p className="admin-row-meta">
+                        {[u.matricNumber, u.level, u.department, u.email].filter(Boolean).join(' · ')}
                       </p>
-                      {req.documentUrl && (
+                    </div>
+
+                    {isAdmin && (
+                      <div className="admin-row-actions">
+                        <select
+                          value={u.role}
+                          onChange={(e) => handleRoleChange(u._id, e.target.value)}
+                          disabled={processingId === u._id || u._id === currentUser._id}
+                          className="admin-select"
+                          aria-label={`Role for ${u.fullName}`}
+                          data-testid={`role-select-${u._id}`}
+                        >
+                          <option value="student">Student</option>
+                          <option value="pans_exec">PANS Exec</option>
+                          <option value="moderator">Moderator</option>
+                          <option value="admin">Admin</option>
+                        </select>
+
                         <button
                           type="button"
-                          onClick={() => setPreviewDoc({ url: req.documentUrl, name: req.fileName || req.documentType, docType: req.documentType })}
-                          style={{ background: 'none', border: 'none', padding: 0, fontSize: '11px', color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600, cursor: 'pointer' }}
-                          data-testid={`view-doc-btn-${req._id}`}
+                          onClick={() => handleToggleSuspend(u._id)}
+                          disabled={processingId === u._id || u._id === currentUser._id}
+                          className={`btn-secondary btn-sm ${u.isSuspended ? 'btn-success-outline' : 'btn-danger-outline'}`}
+                          data-testid={`suspend-user-btn-${u._id}`}
                         >
-                          <FileText size={12} /> Preview Uploaded Document
+                          {u.isSuspended ? <><Unlock size={13} /> Restore</> : <><Lock size={13} /> Suspend</>}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {userTotalPages > 1 && (
+                  <div className="admin-pagination">
+                    <button type="button" disabled={userPage <= 1} onClick={() => loadUsers(userPage - 1)} className="btn-secondary btn-sm">
+                      Previous
+                    </button>
+                    <span>Page {userPage} of {userTotalPages}</span>
+                    <button type="button" disabled={userPage >= userTotalPages} onClick={() => loadUsers(userPage + 1)} className="btn-secondary btn-sm">
+                      Next
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: REPORTS MODERATION QUEUE */}
+        {!loading && activeTab === 'reports' && (
+          <div>
+            <div className="admin-section-head">
+              <div className="admin-section-title-group">
+                <h3 className="admin-section-title">Moderation Reports</h3>
+                <span className="admin-section-meta">{reports.length} open</span>
+                {reports.length > 0 && (
+                  <label className="admin-select-all">
+                    <input
+                      type="checkbox"
+                      className="admin-checkbox"
+                      checked={selectedReports.length === reports.length && reports.length > 0}
+                      onChange={(e) => setSelectedReports(e.target.checked ? reports.map((r) => r._id) : [])}
+                      data-testid="select-all-reports"
+                    />
+                    Select all
+                  </label>
+                )}
+              </div>
+
+              {reports.length > 0 && (
+                <div className="admin-section-actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportToCsv(
+                        'moderation_reports.csv',
+                        [
+                          { label: 'Content Type', key: 'contentType' },
+                          { label: 'Reason', key: 'reason' },
+                          { label: 'Preview', key: 'targetPreview' },
+                          { label: 'Reporter', get: (r) => r.reporter?.fullName },
+                          { label: 'Status', key: 'status' }
+                        ],
+                        reports
+                      )
+                    }
+                    className="btn-secondary btn-sm"
+                    data-testid="export-reports-csv"
+                  >
+                    <Download size={13} /> Export CSV
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {selectedReports.length > 0 && (
+              <div className="admin-bulk-bar">
+                <strong>{selectedReports.length} selected</strong>
+                <div className="admin-bulk-actions">
+                  <button type="button" disabled={bulkProcessing} onClick={() => handleBulkReports('none')} className="btn-secondary btn-sm" data-testid="bulk-dismiss-reports-btn">
+                    Dismiss Selected ({selectedReports.length})
+                  </button>
+                  <button type="button" disabled={bulkProcessing} onClick={() => handleBulkReports('content_removed')} className="btn-primary btn-sm btn-danger" data-testid="bulk-remove-reports-btn">
+                    Remove Selected ({selectedReports.length})
+                  </button>
+                  <button type="button" className="admin-clear-link" onClick={() => setSelectedReports([])}>
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {reports.length === 0 ? (
+              <div className="admin-empty" data-testid="reports-empty">
+                Clean queue! No pending moderation reports.
+              </div>
+            ) : (
+              <div className="admin-list">
+                {reports.map((rep) => (
+                  <div key={rep._id} className="admin-row" data-testid={`report-item-${rep._id}`}>
+                    <div className="admin-row-main">
+                      <input
+                        type="checkbox"
+                        className="admin-checkbox"
+                        checked={selectedReports.includes(rep._id)}
+                        onChange={(e) =>
+                          setSelectedReports((prev) =>
+                            e.target.checked ? [...prev, rep._id] : prev.filter((id) => id !== rep._id)
+                          )
+                        }
+                        aria-label={`Select report ${rep._id}`}
+                      />
+                      <div className="admin-row-content">
+                        <div className="admin-row-title-line">
+                          <span className="admin-pill danger upper">{rep.contentType}</span>
+                          <span className="admin-row-title">{rep.reason?.replace(/_/g, ' ')}</span>
+                          <span className="admin-row-meta" style={{ marginTop: 0 }}>
+                            reported by {rep.reporter?.fullName || 'Student'}
+                          </span>
+                        </div>
+                        {rep.targetPreview && (
+                          <div className="admin-quote-box" data-testid={`report-preview-${rep._id}`}>
+                            {rep.targetPreview}
+                          </div>
+                        )}
+                        {rep.description && (
+                          <p className="admin-row-meta">
+                            &ldquo;{rep.description}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="admin-row-actions">
+                      <button
+                        type="button"
+                        onClick={() => handleResolveReport(rep._id, 'none')}
+                        disabled={processingId === rep._id}
+                        className="btn-secondary btn-sm"
+                        data-testid={`dismiss-report-btn-${rep._id}`}
+                      >
+                        Dismiss
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveReport(rep._id, 'content_removed')}
+                        disabled={processingId === rep._id}
+                        className="btn-primary btn-sm btn-danger"
+                        data-testid={`remove-content-btn-${rep._id}`}
+                      >
+                        <Trash2 size={13} /> Remove Content
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: SUPPORT TICKETS */}
+        {!loading && activeTab === 'support' && (
+          <div>
+            <div className="admin-section-head">
+              <div className="admin-section-title-group">
+                <h3 className="admin-section-title">Support Tickets</h3>
+                <span className="admin-section-meta">{filteredTickets.length} shown</span>
+              </div>
+              <select
+                value={ticketStatusFilter}
+                onChange={(e) => setTicketStatusFilter(e.target.value)}
+                className="admin-select"
+                aria-label="Filter tickets by status"
+                data-testid="support-status-filter"
+              >
+                <option value="all">All Statuses</option>
+                <option value="open">Open</option>
+                <option value="in_progress">In Progress</option>
+                <option value="resolved">Resolved</option>
+              </select>
+            </div>
+
+            {filteredTickets.length === 0 ? (
+              <div className="admin-empty" data-testid="support-tickets-empty">
+                No support tickets found.
+              </div>
+            ) : (
+              <div className="admin-list">
+                {filteredTickets.map((t) => {
+                  const isEditing = editingTicketIds.includes(t._id);
+                  const showComposer = t.status !== 'resolved' || isEditing;
+                  return (
+                    <div key={t._id} className="admin-row admin-row-stacked" data-testid={`ticket-item-${t._id}`}>
+                      <div className="admin-ticket-header">
+                        <div className="admin-row-content">
+                          <div className="admin-row-title-line">
+                            <span className="admin-row-title">{t.subject}</span>
+                            <span className={getTicketBadgeClass(t.status)}>{t.status?.replace('_', ' ')}</span>
+                          </div>
+                          <p className="admin-row-meta">
+                            {t.user?.fullName || 'Student'} &middot; {t.category}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p className="admin-row-body">{t.message}</p>
+
+                      {!showComposer ? (
+                        <div className="admin-ticket-reply-box">
+                          <span>
+                            <strong>Staff reply:</strong> {t.adminResponse || 'Marked resolved with no reply note.'}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            onClick={() => setEditingTicketIds((prev) => [...prev, t._id])}
+                          >
+                            <Edit3 size={12} /> Edit reply
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="admin-ticket-form">
+                          <input
+                            type="text"
+                            placeholder="Write staff response..."
+                            value={ticketReplies[t._id] ?? t.adminResponse ?? ''}
+                            onChange={(e) => setTicketReplies((prev) => ({ ...prev, [t._id]: e.target.value }))}
+                            className="admin-input"
+                          />
+                          {t.status !== 'resolved' && (
+                            <button
+                              type="button"
+                              disabled={processingId === t._id}
+                              onClick={() => handleUpdateTicket(t._id, 'in_progress')}
+                              className="btn-secondary btn-sm"
+                            >
+                              In Progress
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={processingId === t._id}
+                            onClick={() => handleUpdateTicket(t._id, 'resolved')}
+                            className="btn-primary btn-sm"
+                          >
+                            {t.status === 'resolved' ? 'Save Reply' : 'Resolve'}
+                          </button>
+                          {t.status === 'resolved' && (
+                            <button
+                              type="button"
+                              className="admin-clear-link"
+                              onClick={() => setEditingTicketIds((prev) => prev.filter((id) => id !== t._id))}
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: ACADEMIC SESSIONS & COURSES */}
+        {!loading && activeTab === 'academic' && isAdmin && (
+          <div>
+            <div className="admin-subtabs-row">
+              <div className="segmented-tabs" role="tablist" aria-label="Academic catalog views">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={academicSubTab === 'courses'}
+                  onClick={() => setAcademicSubTab('courses')}
+                  className={`segmented-tab-btn ${academicSubTab === 'courses' ? 'active' : ''}`}
+                >
+                  Courses ({courses.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={academicSubTab === 'sessions'}
+                  onClick={() => setAcademicSubTab('sessions')}
+                  className={`segmented-tab-btn ${academicSubTab === 'sessions' ? 'active' : ''}`}
+                >
+                  Sessions ({sessions.length})
+                </button>
+              </div>
+
+              {academicSubTab === 'courses' ? (
+                <button
+                  type="button"
+                  className={showAddCourseForm ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
+                  onClick={() => setShowAddCourseForm((prev) => !prev)}
+                  data-testid="toggle-add-course-btn"
+                >
+                  {showAddCourseForm ? <><X size={13} /> Close</> : <><Plus size={13} /> Add Course</>}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={showAddSessionForm ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
+                  onClick={() => setShowAddSessionForm((prev) => !prev)}
+                  data-testid="toggle-add-session-btn"
+                >
+                  {showAddSessionForm ? <><X size={13} /> Close</> : <><Plus size={13} /> New Session</>}
+                </button>
+              )}
+            </div>
+
+            {academicSubTab === 'courses' && (
+              <div>
+                {showAddCourseForm && (
+                  <form onSubmit={handleCreateCourse} className="admin-drawer-form">
+                    <div className="admin-form-grid">
+                      <label className="admin-field">
+                        <span className="admin-field-label">Course Code</span>
+                        <input
+                          type="text"
+                          placeholder="e.g. PCH 301"
+                          value={newCourse.code}
+                          onChange={(e) => setNewCourse({ ...newCourse, code: e.target.value })}
+                          className="admin-input"
+                          required
+                        />
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field-label">Course Title</span>
+                        <input
+                          type="text"
+                          placeholder="Pharmaceutics I"
+                          value={newCourse.title}
+                          onChange={(e) => setNewCourse({ ...newCourse, title: e.target.value })}
+                          className="admin-input"
+                          required
+                        />
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field-label">Department</span>
+                        <select value={newCourse.department} onChange={(e) => setNewCourse({ ...newCourse, department: e.target.value })} className="admin-select">
+                          {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                        </select>
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field-label">Level</span>
+                        <select value={newCourse.level} onChange={(e) => setNewCourse({ ...newCourse, level: e.target.value })} className="admin-select">
+                          {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                        </select>
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field-label">Units</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={6}
+                          value={newCourse.units}
+                          onChange={(e) => setNewCourse({ ...newCourse, units: e.target.value })}
+                          className="admin-input"
+                        />
+                      </label>
+                    </div>
+                    <div className="admin-form-footer">
+                      <button type="button" className="btn-secondary btn-sm" onClick={() => setShowAddCourseForm(false)}>
+                        Cancel
+                      </button>
+                      <button type="submit" className="btn-primary btn-sm">
+                        Save Course
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {courses.length > 5 && (
+                  <div className="admin-toolbar">
+                    <div className="admin-search-wrap">
+                      <Search size={14} className="admin-search-icon" />
+                      <input
+                        type="text"
+                        placeholder="Filter courses by code, title, department, or level..."
+                        value={courseSearch}
+                        onChange={(e) => setCourseSearch(e.target.value)}
+                        className="admin-input admin-search-input"
+                      />
+                      {courseSearch && (
+                        <button
+                          type="button"
+                          className="admin-search-clear"
+                          onClick={() => setCourseSearch('')}
+                          aria-label="Clear course search"
+                        >
+                          <X size={13} />
                         </button>
                       )}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                    <button
-                      onClick={() => setRejectModal({ mode: 'single', id: req._id, reason: '' })}
-                      disabled={processingId === req._id}
-                      className="btn-secondary"
-                      style={{ padding: '6px 12px', fontSize: '12px', color: 'var(--danger)' }}
-                      data-testid={`reject-verification-btn-${req._id}`}
-                    >
-                      <XCircle size={13} /> Reject
-                    </button>
-                    <button
-                      onClick={() => handleApproveVerification(req._id)}
-                      disabled={processingId === req._id}
-                      className="btn-primary"
-                      style={{ padding: '6px 12px', fontSize: '12px' }}
-                      data-testid={`approve-verification-btn-${req._id}`}
-                    >
-                      <CheckCircle size={13} /> Approve
-                    </button>
+                )}
+
+                {filteredCourses.length === 0 ? (
+                  <div className="admin-empty">
+                    {courses.length === 0 ? 'No courses in catalog yet.' : 'No courses match your search.'}
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+                ) : (
+                  <div className="admin-course-list">
+                    {filteredCourses.map((c) => (
+                      <div key={c._id} className="admin-row">
+                        <div className="admin-row-content">
+                          <div className="admin-row-title-line">
+                            <span className="admin-row-title">{c.code}</span>
+                            <span className="admin-pill info">{c.department}</span>
+                            <span className="admin-pill">{c.level}</span>
+                            <span className="admin-pill">{c.units}u</span>
+                          </div>
+                          <p className="admin-row-meta">{c.title}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourse(c._id)}
+                          className="admin-icon-danger"
+                          title="Delete course"
+                          aria-label={`Delete ${c.code}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
-      {/* TAB 2: USERS DIRECTORY & CONTROLS */}
-      {!loading && activeTab === 'users' && (
-        <div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              loadUsers(1);
-            }}
-            style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}
-          >
-            <input
-              type="text"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-              placeholder="Search students by name, matric, or email..."
-              className="search-input-field"
-              style={{ border: '1px solid var(--border)', padding: '6px 12px', borderRadius: '6px', flex: '1 1 200px' }}
-              data-testid="user-search-input"
-            />
-            <button type="submit" className="btn-primary" style={{ padding: '6px 14px', fontSize: '12px' }} data-testid="user-search-btn">
-              <Search size={13} /> Search
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                exportToCsv(
-                  'pharmalink_users.csv',
-                  [
-                    { label: 'Full Name', key: 'fullName' },
-                    { label: 'Matric Number', key: 'matricNumber' },
-                    { label: 'Email', key: 'email' },
-                    { label: 'Level', key: 'level' },
-                    { label: 'Department', key: 'department' },
-                    { label: 'Role', key: 'role' },
-                    { label: 'Verification', key: 'verificationStatus' },
-                    { label: 'Suspended', get: (u) => (u.isSuspended ? 'Yes' : 'No') }
-                  ],
-                  users
-                )
-              }
-              className="btn-secondary"
-              style={{ padding: '6px 12px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-              data-testid="export-users-csv"
-            >
-              <Download size={13} /> Export CSV
-            </button>
-          </form>
-
-          {/* User Filters */}
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' }}>
-            <select value={userLevel} onChange={(e) => setUserLevel(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="user-filter-level">
-              <option value="all">All Levels</option>
-              {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
-            <select value={userDept} onChange={(e) => setUserDept(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="user-filter-dept">
-              <option value="all">All Depts</option>
-              {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-            <select value={userRole} onChange={(e) => setUserRole(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="user-filter-role">
-              <option value="all">All Roles</option>
-              <option value="student">Student</option>
-              <option value="pans_exec">PANS Exec</option>
-              <option value="moderator">Moderator</option>
-              <option value="admin">Admin</option>
-            </select>
-            <select value={userVerif} onChange={(e) => setUserVerif(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="user-filter-verif">
-              <option value="all">All Verification</option>
-              <option value="verified">Verified</option>
-              <option value="pending">Pending</option>
-              <option value="unverified">Unverified</option>
-              <option value="rejected">Rejected</option>
-            </select>
-            <select value={userSuspended} onChange={(e) => setUserSuspended(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="user-filter-suspended">
-              <option value="all">All Status</option>
-              <option value="false">Active</option>
-              <option value="true">Suspended</option>
-            </select>
-          </div>
-
-          {users.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)', fontSize: '13px' }} data-testid="users-empty">
-              No users found matching criteria.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {users.map((u) => (
-                <div key={u._id} className="admin-list-item" data-testid={`user-item-${u._id}`}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '13px' }}>{u.fullName}</strong>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{u.matricNumber}</span>
-                      {u.isSuspended && (
-                        <span style={{ fontSize: '10px', background: 'var(--danger-bg)', color: 'var(--danger-text)', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
-                          SUSPENDED
-                        </span>
-                      )}
+            {academicSubTab === 'sessions' && (
+              <div>
+                {showAddSessionForm && (
+                  <form onSubmit={handleCreateSession} className="admin-drawer-form">
+                    <div className="admin-form-grid">
+                      <label className="admin-field">
+                        <span className="admin-field-label">Session (YYYY/YYYY)</span>
+                        <input
+                          type="text"
+                          placeholder="e.g. 2025/2026"
+                          value={newSessionName}
+                          onChange={(e) => setNewSessionName(e.target.value)}
+                          className="admin-input"
+                          required
+                        />
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field-label">Semester</span>
+                        <select value={newSessionSemester} onChange={(e) => setNewSessionSemester(e.target.value)} className="admin-select">
+                          <option value="First Semester">First Semester</option>
+                          <option value="Second Semester">Second Semester</option>
+                        </select>
+                      </label>
                     </div>
-                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                      {u.level} {u.department ? `• ${u.department}` : ''} &bull; {u.verificationStatus} &bull; {u.email}
-                    </p>
-                  </div>
-
-                  {isAdmin && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleRoleChange(u._id, e.target.value)}
-                        disabled={processingId === u._id || u._id === currentUser._id}
-                        style={{ padding: '4px 8px', fontSize: '11px', borderRadius: '4px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}
-                        data-testid={`role-select-${u._id}`}
-                      >
-                        <option value="student">Student</option>
-                        <option value="pans_exec">PANS Exec</option>
-                        <option value="moderator">Moderator</option>
-                        <option value="admin">Admin</option>
-                      </select>
-
-                      <button
-                        onClick={() => handleToggleSuspend(u._id)}
-                        disabled={processingId === u._id || u._id === currentUser._id}
-                        className="btn-secondary"
-                        style={{ padding: '4px 10px', fontSize: '11px', color: u.isSuspended ? 'var(--primary)' : 'var(--danger)' }}
-                        data-testid={`suspend-user-btn-${u._id}`}
-                      >
-                        {u.isSuspended ? <><Unlock size={12} /> Restore</> : <><Lock size={12} /> Suspend</>}
+                    <div className="admin-form-footer">
+                      <button type="button" className="btn-secondary btn-sm" onClick={() => setShowAddSessionForm(false)}>
+                        Cancel
+                      </button>
+                      <button type="submit" className="btn-primary btn-sm">
+                        Save Session
                       </button>
                     </div>
-                  )}
-                </div>
-              ))}
-              {userTotalPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '8px', fontSize: '12px' }}>
-                  <button type="button" disabled={userPage <= 1} onClick={() => loadUsers(userPage - 1)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '11.5px' }}>Previous</button>
-                  <span>Page {userPage} of {userTotalPages}</span>
-                  <button type="button" disabled={userPage >= userTotalPages} onClick={() => loadUsers(userPage + 1)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '11.5px' }}>Next</button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+                  </form>
+                )}
 
-      {/* TAB 3: REPORTS MODERATION QUEUE */}
-      {!loading && activeTab === 'reports' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {reports.length > 0 && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedReports.length === reports.length && reports.length > 0}
-                    onChange={(e) => setSelectedReports(e.target.checked ? reports.map((r) => r._id) : [])}
-                    data-testid="select-all-reports"
-                  />
-                  Select All
-                </label>
-              )}
-              {selectedReports.length > 0 && (
-                <>
-                  <button type="button" disabled={bulkProcessing} onClick={() => handleBulkReports('none')} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '11.5px' }} data-testid="bulk-dismiss-reports-btn">
-                    Dismiss Selected ({selectedReports.length})
-                  </button>
-                  <button type="button" disabled={bulkProcessing} onClick={() => handleBulkReports('content_removed')} className="btn-primary" style={{ padding: '4px 10px', fontSize: '11.5px', background: 'var(--danger)' }} data-testid="bulk-remove-reports-btn">
-                    Remove Selected ({selectedReports.length})
-                  </button>
-                </>
-              )}
-            </div>
-            {reports.length > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  exportToCsv(
-                    'moderation_reports.csv',
-                    [
-                      { label: 'Content Type', key: 'contentType' },
-                      { label: 'Reason', key: 'reason' },
-                      { label: 'Preview', key: 'targetPreview' },
-                      { label: 'Reporter', get: (r) => r.reporter?.fullName },
-                      { label: 'Status', key: 'status' }
-                    ],
-                    reports
-                  )
-                }
-                className="btn-secondary"
-                style={{ padding: '4px 10px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                data-testid="export-reports-csv"
-              >
-                <Download size={12} /> Export CSV
-              </button>
+                {sessions.length === 0 ? (
+                  <div className="admin-empty">
+                    No academic sessions created yet.
+                  </div>
+                ) : (
+                  <div className="admin-list">
+                    {sessions.map((s) => (
+                      <div key={s._id} className="admin-row">
+                        <div className="admin-row-content">
+                          <div className="admin-row-title-line">
+                            <span className="admin-row-title">{s.name}</span>
+                            {s.isCurrent && <span className="admin-pill success upper">Active</span>}
+                          </div>
+                          <p className="admin-row-meta">{s.currentSemester}</p>
+                        </div>
+                        {!s.isCurrent && (
+                          <div className="admin-row-actions">
+                            <button
+                              type="button"
+                              onClick={() => handleSetCurrentSession(s._id)}
+                              className="btn-secondary btn-sm"
+                            >
+                              Set Active
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
+        )}
 
-          {reports.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)', fontSize: '13px' }} data-testid="reports-empty">
-              Clean queue! No pending moderation reports.
+        {/* TAB 6: TARGETED BROADCAST */}
+        {!loading && activeTab === 'broadcast' && isAdmin && (
+          <div>
+            <div className="admin-section-head">
+              <div className="admin-section-title-group">
+                <h3 className="admin-section-title">Broadcast Alert</h3>
+              </div>
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {reports.map((rep) => (
-                <div key={rep._id} className="admin-list-item" data-testid={`report-item-${rep._id}`}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1 }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedReports.includes(rep._id)}
-                      onChange={(e) =>
-                        setSelectedReports((prev) =>
-                          e.target.checked ? [...prev, rep._id] : prev.filter((id) => id !== rep._id)
-                        )
-                      }
-                      style={{ marginTop: '4px' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '10px', background: 'var(--danger-bg)', color: 'var(--danger-text)', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, textTransform: 'uppercase' }}>
-                          {rep.contentType}
-                        </span>
-                        <strong style={{ fontSize: '13px' }}>{rep.reason?.replace('_', ' ')}</strong>
-                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          by {rep.reporter?.fullName || 'Student'}
-                        </span>
-                      </div>
-                      {rep.targetPreview && (
-                        <div style={{ fontSize: '12px', background: 'var(--surface-muted)', border: '1px solid var(--border)', padding: '6px 8px', borderRadius: '6px', marginBottom: '4px', color: 'var(--text-main)' }} data-testid={`report-preview-${rep._id}`}>
-                          {rep.targetPreview}
-                        </div>
-                      )}
-                      {rep.description && (
-                        <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                          "{rep.description}"
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                    <button
-                      onClick={() => handleResolveReport(rep._id, 'none')}
-                      disabled={processingId === rep._id}
-                      className="btn-secondary"
-                      style={{ padding: '6px 12px', fontSize: '12px' }}
-                      data-testid={`dismiss-report-btn-${rep._id}`}
-                    >
-                      Dismiss
-                    </button>
-                    <button
-                      onClick={() => handleResolveReport(rep._id, 'content_removed')}
-                      disabled={processingId === rep._id}
-                      className="btn-primary"
-                      style={{ padding: '6px 12px', fontSize: '12px', background: 'var(--danger)' }}
-                      data-testid={`remove-content-btn-${rep._id}`}
-                    >
-                      <Trash2 size={13} /> Remove Content
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* TAB 4: SUPPORT TICKETS */}
-      {!loading && activeTab === 'support' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <strong style={{ fontSize: '13.5px' }}>Student Support Tickets</strong>
-            <select value={ticketStatusFilter} onChange={(e) => setTicketStatusFilter(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="support-status-filter">
-              <option value="all">All Statuses</option>
-              <option value="open">Open</option>
-              <option value="in_progress">In Progress</option>
-              <option value="resolved">Resolved</option>
-            </select>
+            <form onSubmit={handleSendBroadcast} className="admin-broadcast-form" data-testid="broadcast-form">
+              <p className="admin-row-meta" style={{ marginTop: 0 }}>
+                Send an instant in-app notification to students by level or department.
+              </p>
+              <div className="admin-form-grid">
+                <label className="admin-field">
+                  <span className="admin-field-label">Target Level</span>
+                  <select value={broadcastLevel} onChange={(e) => setBroadcastLevel(e.target.value)} className="admin-select" data-testid="broadcast-level-select">
+                    <option value="All Levels">All Levels</option>
+                    {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field-label">Target Department</span>
+                  <select value={broadcastDept} onChange={(e) => setBroadcastDept(e.target.value)} className="admin-select" data-testid="broadcast-dept-select">
+                    <option value="all">All Departments</option>
+                    {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="admin-field">
+                <span className="admin-field-label">Message</span>
+                <textarea
+                  rows={4}
+                  maxLength={500}
+                  placeholder="Write your announcement or urgent alert (3–500 characters)..."
+                  value={broadcastMsg}
+                  onChange={(e) => setBroadcastMsg(e.target.value)}
+                  className="admin-textarea"
+                  data-testid="broadcast-message-input"
+                  required
+                />
+              </label>
+              <div className="admin-broadcast-meta">
+                <span>Audience: <strong>{audienceLabel}</strong></span>
+                <span>{broadcastMsg.length} / 500</span>
+              </div>
+              <div>
+                <button
+                  type="submit"
+                  disabled={sendingBroadcast || broadcastMsg.trim().length < 3}
+                  className="btn-primary btn-sm"
+                  data-testid="send-broadcast-btn"
+                >
+                  <Send size={13} /> {sendingBroadcast ? 'Sending...' : 'Send Broadcast'}
+                </button>
+              </div>
+            </form>
           </div>
-          {filteredTickets.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)', fontSize: '13px' }} data-testid="support-tickets-empty">
-              No support tickets found.
+        )}
+
+        {/* TAB 7: AUDIT LOGS */}
+        {!loading && activeTab === 'audit' && (
+          <div>
+            <div className="admin-section-head">
+              <div className="admin-section-title-group">
+                <h3 className="admin-section-title">Staff Activity Log</h3>
+                <span className="admin-section-meta">{auditLogs.length} entries</span>
+              </div>
+              <select
+                value={auditActionFilter}
+                onChange={(e) => setAuditActionFilter(e.target.value)}
+                className="admin-select"
+                aria-label="Filter audit actions"
+              >
+                <option value="all">All Actions</option>
+                <option value="user_role_updated">Role Updated</option>
+                <option value="user_suspended">User Suspended</option>
+                <option value="verifications_bulk_approved">Bulk Approvals</option>
+                <option value="report_resolved">Report Resolved</option>
+                <option value="broadcast_sent">Broadcast Sent</option>
+              </select>
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {filteredTickets.map((t) => (
-                <div key={t._id} className="admin-list-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '8px' }} data-testid={`ticket-item-${t._id}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                    <div>
-                      <strong style={{ fontSize: '13.5px' }}>{t.subject}</strong>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '8px' }}>
-                        {t.user?.fullName || 'Student'} &bull; {t.category}
-                      </span>
+
+            {auditLogs.length === 0 ? (
+              <div className="admin-empty" data-testid="audit-logs-empty">
+                No audit log entries yet.
+              </div>
+            ) : (
+              <div className="admin-list">
+                {auditLogs.map((log) => (
+                  <div key={log._id} className="admin-row">
+                    <div className="admin-row-content">
+                      <div className="admin-row-title-line">
+                        <span className="admin-pill info">
+                          {AUDIT_ACTION_LABELS[log.action] || log.action?.replace(/_/g, ' ')}
+                        </span>
+                        <span className="admin-row-title">{log.actorName}</span>
+                        <span className="admin-row-meta" style={{ marginTop: 0 }}>({formatRoleLabel(log.actorRole)})</span>
+                      </div>
+                      {log.summary && <p className="admin-row-meta">{log.summary}</p>}
                     </div>
-                    <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: t.status === 'resolved' ? 'var(--success)' : 'var(--accent)' }}>
-                      {t.status}
+                    <span className="admin-timestamp">
+                      {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <p style={{ fontSize: '12.5px', margin: 0, color: 'var(--text-main)' }}>{t.message}</p>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <input
-                      type="text"
-                      placeholder="Write staff response..."
-                      value={ticketReplies[t._id] ?? t.adminResponse ?? ''}
-                      onChange={(e) => setTicketReplies((prev) => ({ ...prev, [t._id]: e.target.value }))}
-                      style={{ flex: 1, minWidth: '180px', padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}
-                    />
-                    <button type="button" disabled={processingId === t._id} onClick={() => handleUpdateTicket(t._id, 'in_progress')} className="btn-secondary" style={{ padding: '5px 10px', fontSize: '11.5px' }}>
-                      In Progress
+                ))}
+
+                {auditTotalPages > 1 && (
+                  <div className="admin-pagination">
+                    <button type="button" disabled={auditPage <= 1} onClick={() => loadAuditLogs(auditPage - 1)} className="btn-secondary btn-sm">
+                      Previous
                     </button>
-                    <button type="button" disabled={processingId === t._id} onClick={() => handleUpdateTicket(t._id, 'resolved')} className="btn-primary" style={{ padding: '5px 10px', fontSize: '11.5px' }}>
-                      Resolve
+                    <span>Page {auditPage} of {auditTotalPages}</span>
+                    <button type="button" disabled={auditPage >= auditTotalPages} onClick={() => loadAuditLogs(auditPage + 1)} className="btn-secondary btn-sm">
+                      Next
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 5: ACADEMIC SESSIONS & COURSES */}
-      {!loading && activeTab === 'academic' && isAdmin && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <div style={{ background: 'var(--surface-muted)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-            <h4 style={{ fontSize: '13.5px', margin: '0 0 8px 0' }}>Academic Sessions</h4>
-            <form onSubmit={handleCreateSession} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
-              <input type="text" placeholder="e.g. 2025/2026" value={newSessionName} onChange={(e) => setNewSessionName(e.target.value)} style={{ padding: '6px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} required />
-              <select value={newSessionSemester} onChange={(e) => setNewSessionSemester(e.target.value)} style={{ padding: '6px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}>
-                <option value="First Semester">First Semester</option>
-                <option value="Second Semester">Second Semester</option>
-              </select>
-              <button type="submit" className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>Add Session</button>
-            </form>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {sessions.map((s) => (
-                <div key={s._id} style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--surface)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <strong>{s.name}</strong> ({s.currentSemester})
-                  {s.isCurrent ? (
-                    <span style={{ color: 'var(--success)', fontWeight: 700, fontSize: '11px' }}>Active</span>
-                  ) : (
-                    <button type="button" onClick={() => handleSetCurrentSession(s._id)} className="btn-secondary" style={{ padding: '2px 8px', fontSize: '11px' }}>Set Active</button>
-                  )}
-                </div>
-              ))}
-            </div>
+                )}
+              </div>
+            )}
           </div>
+        )}
 
-          <div style={{ background: 'var(--surface-muted)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-            <h4 style={{ fontSize: '13.5px', margin: '0 0 8px 0' }}>Course Catalog ({courses.length})</h4>
-            <form onSubmit={handleCreateCourse} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
-              <input type="text" placeholder="Code e.g. PCH 301" value={newCourse.code} onChange={(e) => setNewCourse({ ...newCourse, code: e.target.value })} style={{ width: '120px', padding: '6px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} required />
-              <input type="text" placeholder="Course Title" value={newCourse.title} onChange={(e) => setNewCourse({ ...newCourse, title: e.target.value })} style={{ flex: 1, minWidth: '160px', padding: '6px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} required />
-              <select value={newCourse.department} onChange={(e) => setNewCourse({ ...newCourse, department: e.target.value })} style={{ padding: '6px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}>
-                {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-              <select value={newCourse.level} onChange={(e) => setNewCourse({ ...newCourse, level: e.target.value })} style={{ padding: '6px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}>
-                {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
-              <input type="number" min={1} max={6} value={newCourse.units} onChange={(e) => setNewCourse({ ...newCourse, units: e.target.value })} style={{ width: '60px', padding: '6px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} />
-              <button type="submit" className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>Add Course</button>
-            </form>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '260px', overflowY: 'auto' }}>
-              {courses.map((c) => (
-                <div key={c._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderRadius: '6px', background: 'var(--surface)', border: '1px solid var(--border)', fontSize: '12px' }}>
-                  <span><strong>{c.code}</strong> — {c.title} ({c.department} &bull; {c.level} &bull; {c.units}u)</span>
-                  <button type="button" onClick={() => handleDeleteCourse(c._id)} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '2px' }} title="Delete course">
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 6: TARGETED BROADCAST */}
-      {!loading && activeTab === 'broadcast' && isAdmin && (
-        <form onSubmit={handleSendBroadcast} style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '560px' }} data-testid="broadcast-form">
-          <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: 0 }}>
-            Send an instant in-app notification to students by level or department.
-          </p>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <select value={broadcastLevel} onChange={(e) => setBroadcastLevel(e.target.value)} style={{ padding: '6px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="broadcast-level-select">
-              <option value="All Levels">All Levels</option>
-              {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
-            <select value={broadcastDept} onChange={(e) => setBroadcastDept(e.target.value)} style={{ padding: '6px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }} data-testid="broadcast-dept-select">
-              <option value="all">All Departments</option>
-              {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </div>
-          <textarea
-            rows={3}
-            maxLength={500}
-            placeholder="Write your announcement or urgent alert (3–500 chars)..."
-            value={broadcastMsg}
-            onChange={(e) => setBroadcastMsg(e.target.value)}
-            style={{ width: '100%', padding: '8px', fontSize: '13px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}
-            data-testid="broadcast-message-input"
-            required
-          />
-          <div>
-            <button type="submit" disabled={sendingBroadcast || broadcastMsg.trim().length < 3} className="btn-primary" style={{ padding: '7px 14px', fontSize: '12.5px' }} data-testid="send-broadcast-btn">
-              <Send size={13} /> {sendingBroadcast ? 'Sending...' : 'Send Broadcast'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* TAB 7: AUDIT LOGS */}
-      {!loading && activeTab === 'audit' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <strong style={{ fontSize: '13.5px' }}>Staff Activity Log</strong>
-            <select value={auditActionFilter} onChange={(e) => setAuditActionFilter(e.target.value)} style={{ padding: '5px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}>
-              <option value="all">All Actions</option>
-              <option value="user_role_updated">Role Updated</option>
-              <option value="user_suspended">User Suspended</option>
-              <option value="verifications_bulk_approved">Bulk Approvals</option>
-              <option value="report_resolved">Report Resolved</option>
-              <option value="broadcast_sent">Broadcast Sent</option>
-            </select>
-          </div>
-          {auditLogs.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)', fontSize: '13px' }} data-testid="audit-logs-empty">
-              No audit log entries yet.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {auditLogs.map((log) => (
-                <div key={log._id} className="admin-list-item" style={{ fontSize: '12px' }}>
-                  <div>
-                    <strong>{log.actorName}</strong> ({log.actorRole}) &mdash; {log.summary || log.action}
-                  </div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))}
-              {auditTotalPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '8px', fontSize: '12px' }}>
-                  <button type="button" disabled={auditPage <= 1} onClick={() => loadAuditLogs(auditPage - 1)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '11.5px' }}>Previous</button>
-                  <span>Page {auditPage} of {auditTotalPages}</span>
-                  <button type="button" disabled={auditPage >= auditTotalPages} onClick={() => loadAuditLogs(auditPage + 1)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '11.5px' }}>Next</button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 8: ANALYTICS */}
-      {activeTab === 'analytics' && isAdmin && (
-        <AnalyticsPanel token={token} currentUser={currentUser} />
-      )}
+        {/* TAB 8: ANALYTICS */}
+        {activeTab === 'analytics' && isAdmin && (
+          <AnalyticsPanel token={token} currentUser={currentUser} embedded />
+        )}
+      </div>
 
       {/* INLINE DOCUMENT PREVIEW MODAL */}
       {previewDoc && (
         <div
           className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="doc-preview-title"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPreviewDoc(null);
           }}
           data-testid="doc-preview-modal"
         >
-          <div className="modal-container" style={{ maxWidth: '640px' }}>
+          <div className="modal-container admin-modal-wide">
             <div className="modal-header">
-              <div className="modal-title">
+              <div className="modal-title" id="doc-preview-title">
                 <FileText size={16} color="var(--primary)" />
                 <span>{previewDoc.name}</span>
               </div>
@@ -1308,19 +1940,21 @@ export default function AdminConsole({ token, currentUser }) {
                 <X size={16} />
               </button>
             </div>
-            <div className="modal-body" style={{ textAlign: 'center' }}>
+            <div className="modal-body admin-modal-body-center">
               {isSafePreviewUrl(previewDoc.url) ? (
                 /\.(png|jpe?g|webp|gif)$/i.test(previewDoc.url) ? (
-                  <img src={previewDoc.url} alt={previewDoc.name} style={{ maxWidth: '100%', maxHeight: '65vh', borderRadius: '8px' }} />
+                  <img src={previewDoc.url} alt={previewDoc.name} className="admin-preview-img" />
                 ) : (
-                  <iframe src={previewDoc.url} title={previewDoc.name} style={{ width: '100%', height: '65vh', border: '1px solid var(--border)', borderRadius: '8px' }} />
+                  <iframe src={previewDoc.url} title={previewDoc.name} className="admin-preview-frame" />
                 )
               ) : (
-                <p style={{ fontSize: '12.5px', color: 'var(--danger)' }}>Document URL is invalid or unsafe to preview.</p>
+                <p className="admin-row-meta" style={{ color: 'var(--danger)' }}>
+                  Document URL is invalid or unsafe to preview.
+                </p>
               )}
               {isSafePreviewUrl(previewDoc.url) && (
-                <div style={{ marginTop: '10px' }}>
-                  <a href={previewDoc.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '12px', color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <div>
+                  <a href={previewDoc.url} target="_blank" rel="noopener noreferrer" className="admin-inline-link">
                     <ExternalLink size={12} /> Open in new tab
                   </a>
                 </div>
@@ -1334,14 +1968,17 @@ export default function AdminConsole({ token, currentUser }) {
       {rejectModal && (
         <div
           className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-modal-title"
           onClick={(e) => {
             if (e.target === e.currentTarget) setRejectModal(null);
           }}
           data-testid="reject-reason-modal"
         >
-          <div className="modal-container" style={{ maxWidth: '440px' }}>
+          <div className="modal-container admin-modal-narrow">
             <div className="modal-header">
-              <div className="modal-title" style={{ color: 'var(--danger)' }}>
+              <div className="modal-title" id="reject-modal-title" style={{ color: 'var(--danger)' }}>
                 <XCircle size={16} />
                 <span>{rejectModal.mode === 'bulk' ? `Reject ${selectedVerifications.length} Verification(s)` : 'Reject Verification'}</span>
               </div>
@@ -1350,23 +1987,29 @@ export default function AdminConsole({ token, currentUser }) {
               </button>
             </div>
             <div className="modal-body">
-              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                Reason for rejection (sent to student)
+              <label className="admin-field">
+                <span className="admin-field-label">Reason for rejection (sent to student)</span>
+                <textarea
+                  rows={3}
+                  maxLength={300}
+                  placeholder="e.g. ID card photo is blurry or matric number does not match..."
+                  value={rejectModal.reason}
+                  onChange={(e) => setRejectModal((prev) => ({ ...prev, reason: e.target.value }))}
+                  className="admin-textarea"
+                  data-testid="reject-reason-input"
+                />
               </label>
-              <textarea
-                rows={3}
-                maxLength={300}
-                placeholder="e.g. ID card photo is blurry or matric number does not match..."
-                value={rejectModal.reason}
-                onChange={(e) => setRejectModal((prev) => ({ ...prev, reason: e.target.value }))}
-                style={{ width: '100%', padding: '8px', fontSize: '12.5px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)' }}
-                data-testid="reject-reason-input"
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px' }}>
-                <button type="button" onClick={() => setRejectModal(null)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>
+              <div className="admin-modal-footer-row">
+                <button type="button" onClick={() => setRejectModal(null)} className="btn-secondary btn-sm">
                   Cancel
                 </button>
-                <button type="button" onClick={handleConfirmReject} disabled={bulkProcessing || Boolean(processingId)} className="btn-primary" style={{ padding: '6px 14px', fontSize: '12px', background: 'var(--danger)' }} data-testid="confirm-reject-btn">
+                <button
+                  type="button"
+                  onClick={handleConfirmReject}
+                  disabled={bulkProcessing || Boolean(processingId)}
+                  className="btn-primary btn-sm btn-danger"
+                  data-testid="confirm-reject-btn"
+                >
                   Confirm Reject
                 </button>
               </div>
