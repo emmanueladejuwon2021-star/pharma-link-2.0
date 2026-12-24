@@ -9,7 +9,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env.local') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 const env = process.env.NODE_ENV || 'development';
-const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
 const jwtSecret = process.env.JWT_SECRET || 'dev_jwt_secret_change_in_production';
 
 if (env === 'production') {
@@ -28,7 +28,9 @@ function parseAllowedOrigins() {
   const rawList = [
     process.env.CLIENT_URL,
     process.env.URL,
-    process.env.DEPLOY_PRIME_URL
+    process.env.DEPLOY_PRIME_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null
   ]
     .filter(Boolean)
     .flatMap((entry) => String(entry).split(','))

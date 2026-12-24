@@ -27,7 +27,7 @@ function sanitizeErrorMessage(msg) {
  * instead of silently writing to an ephemeral filesystem.
  */
 async function connectDatabase(uri) {
-  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
   try {
     const db = getTursoClient(uri);
     await initializeTursoSchema(db);
