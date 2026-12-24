@@ -3,6 +3,7 @@ const Post = require('../models/Post');
 const Comment = require('../models/Comment');
 const Material = require('../models/Material');
 const User = require('../models/User');
+const { recordAudit } = require('../services/auditService');
 const {
   isValidReportContentType,
   isValidReportReason
@@ -117,10 +118,36 @@ async function getReports(req, res, next) {
       .populate('resolvedBy', 'fullName role')
       .sort({ createdAt: -1 });
 
+    const enriched = await Promise.all(
+      reports.map(async (r) => {
+        const safe = r.toSafeReport();
+        let targetPreview = '[Content unavailable]';
+        try {
+          if (r.contentType === 'post') {
+            const p = await Post.findById(r.contentId);
+            targetPreview = !p || p.isDeleted ? '[Deleted post]' : `${p.title ? `${p.title}: ` : ''}${String(p.content || '').slice(0, 160)}`;
+          } else if (r.contentType === 'comment') {
+            const c = await Comment.findById(r.contentId);
+            targetPreview = !c || c.isDeleted ? '[Deleted comment]' : String(c.content || '').slice(0, 160);
+          } else if (r.contentType === 'material') {
+            const m = await Material.findById(r.contentId);
+            targetPreview = !m || m.isDeleted ? '[Deleted material]' : `${m.courseCode || ''} — ${m.title || ''}`.trim();
+          } else if (r.contentType === 'user') {
+            const u = await User.findById(r.contentId);
+            targetPreview = !u ? '[Deleted user]' : `${u.fullName} (${u.level || ''} • ${u.matricNumber || ''})`;
+          }
+        } catch {
+          targetPreview = '[Preview unavailable]';
+        }
+        safe.targetPreview = targetPreview;
+        return safe;
+      })
+    );
+
     return res.status(200).json({
       success: true,
-      count: reports.length,
-      reports: reports.map((r) => r.toSafeReport())
+      count: enriched.length,
+      reports: enriched
     });
   } catch (error) {
     next(error);
@@ -208,6 +235,14 @@ async function resolveReport(req, res, next) {
 
     await report.save();
 
+    await recordAudit({
+      actor: moderator,
+      action: `report_${status}`,
+      targetType: report.contentType,
+      targetId: report.contentId,
+      summary: `Report ${status} (${resolutionAction}) on ${report.contentType}`
+    });
+
     return res.status(200).json({
       success: true,
       message: `Report marked as ${status}.`,
@@ -218,8 +253,65 @@ async function resolveReport(req, res, next) {
   }
 }
 
+/**
+ * Bulk Resolve or Dismiss Reports
+ * POST /api/reports/bulk
+ */
+async function bulkResolveReports(req, res, next) {
+  try {
+    const { ids, status = 'dismissed', resolutionAction = 'none' } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, message: 'Select at least one report.' });
+    }
+    const uniqueIds = [...new Set(ids.map(String))].slice(0, 50);
+    let processed = 0;
+    let skipped = 0;
+
+    for (const id of uniqueIds) {
+      const report = await Report.findById(id);
+      if (!report || report.status !== 'pending') {
+        skipped += 1;
+        continue;
+      }
+      report.status = status;
+      report.resolutionAction = resolutionAction;
+      report.resolvedBy = req.user._id;
+      report.resolvedAt = new Date();
+      if (resolutionAction === 'content_removed') {
+        if (report.contentType === 'post') {
+          await Post.findOneAndUpdate({ _id: report.contentId, isDeleted: false }, { $set: { isDeleted: true } });
+        } else if (report.contentType === 'comment') {
+          await Comment.findOneAndUpdate({ _id: report.contentId, isDeleted: false }, { $set: { isDeleted: true } });
+        } else if (report.contentType === 'material') {
+          await Material.findOneAndUpdate({ _id: report.contentId, isDeleted: false }, { $set: { isDeleted: true } });
+        }
+      }
+      await report.save();
+      processed += 1;
+    }
+
+    await recordAudit({
+      actor: req.user,
+      action: 'reports_bulk_resolved',
+      targetType: 'report',
+      summary: `Bulk ${status} (${resolutionAction}): ${processed} processed, ${skipped} skipped`,
+      meta: { processed, skipped }
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `${processed} report(s) updated${skipped ? ` (${skipped} skipped)` : ''}.`,
+      processed,
+      skipped
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   createReport,
   getReports,
-  resolveReport
+  resolveReport,
+  bulkResolveReports
 };

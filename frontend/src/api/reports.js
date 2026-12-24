@@ -41,3 +41,14 @@ export async function resolveReport(id, payload, { token } = {}) {
   if (!res.ok) throw new Error(data.message || 'Failed to resolve report');
   return data;
 }
+
+export async function bulkResolveReports(ids, { status = 'dismissed', resolutionAction = 'none', token } = {}) {
+  const res = await fetch('/api/reports/bulk', {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify({ ids, status, resolutionAction })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Bulk report action failed');
+  return data;
+}

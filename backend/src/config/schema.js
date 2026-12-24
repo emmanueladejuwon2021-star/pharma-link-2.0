@@ -22,7 +22,8 @@ const TABLES = [
   'quest_attempts',
   'faq_items',
   'feedback',
-  'support_tickets'
+  'support_tickets',
+  'audit_logs'
 ];
 
 async function initializeTursoSchema(db) {

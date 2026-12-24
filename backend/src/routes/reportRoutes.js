@@ -2,7 +2,8 @@ const express = require('express');
 const {
   createReport,
   getReports,
-  resolveReport
+  resolveReport,
+  bulkResolveReports
 } = require('../controllers/reportController');
 const { requireAuth, requireRole, requireVerified } = require('../middleware/authMiddleware');
 
@@ -13,6 +14,7 @@ router.post('/', requireAuth, requireVerified, createReport);
 
 // Only Admins and Moderators can view and resolve reports
 router.get('/', requireAuth, requireRole('admin', 'moderator'), getReports);
+router.post('/bulk', requireAuth, requireRole('admin', 'moderator'), bulkResolveReports);
 router.patch('/:id/resolve', requireAuth, requireRole('admin', 'moderator'), resolveReport);
 
 module.exports = router;
