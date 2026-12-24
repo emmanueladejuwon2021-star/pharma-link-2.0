@@ -23,7 +23,11 @@ export default function NotificationsModal({
   isOpen,
   onClose,
   token,
-  onNotificationCountChange
+  onNotificationCountChange,
+  onSelectPost = null,
+  onSelectMaterial = null,
+  onSelectAnnouncement = null,
+  onSelectPeer = null
 }) {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -214,11 +218,36 @@ export default function NotificationsModal({
           )}
 
           {!loading && !error &&
-            notifications.map((notif) => (
+            notifications.map((notif) => {
+              const handleNotificationClick = () => {
+                if (!notif.isRead) handleMarkRead(notif._id);
+                const postId = notif.post && typeof notif.post === 'object' ? notif.post._id : notif.post;
+                if (postId && onSelectPost) {
+                  onSelectPost(postId);
+                  onClose();
+                  return;
+                }
+                if (notif.material && onSelectMaterial) {
+                  onSelectMaterial(notif.material);
+                  onClose();
+                  return;
+                }
+                if ((notif.announcement || notif.type === 'announcement' || notif.type === 'pans_broadcast') && onSelectAnnouncement) {
+                  onSelectAnnouncement(notif.announcement);
+                  onClose();
+                  return;
+                }
+                if (notif.type === 'follow' && notif.sender && onSelectPeer) {
+                  onSelectPeer(notif.sender);
+                  onClose();
+                }
+              };
+              return (
               <div
                 key={notif._id}
-                onClick={() => !notif.isRead && handleMarkRead(notif._id)}
+                onClick={handleNotificationClick}
                 className={`notif-item ${!notif.isRead ? 'unread' : ''}`}
+                style={{ cursor: 'pointer' }}
                 data-testid={`notification-item-${notif._id}`}
               >
                 <div className="notif-icon-badge">
@@ -242,7 +271,8 @@ export default function NotificationsModal({
                 </div>
                 {!notif.isRead && <span className="unread-indicator-dot" />}
               </div>
-            ))}
+              );
+            })}
         </div>
       </div>
     </div>

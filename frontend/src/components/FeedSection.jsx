@@ -62,12 +62,74 @@ const DEPARTMENTS = [
   { code: 'PCL', name: 'Pharmacology' }
 ];
 
+const DEMO_FEED_POSTS = [
+  {
+    _id: 'demo-post-1',
+    title: 'Pharmaceutics Lab: Emulsion Stability Checklist',
+    content: 'Remember to balance your surfactant HLB with the oil phase before Wednesday practicals. #PCT301 #pharmaceutics',
+    category: 'Lab & Practical',
+    level: '300L',
+    department: 'PCT',
+    courseCode: 'PCT 301',
+    tags: ['pct301', 'pharmaceutics'],
+    isPinned: true,
+    likesCount: 12,
+    repliesCount: 1,
+    reLinksCount: 3,
+    viewsCount: 42,
+    hasLiked: false,
+    hasReLinked: false,
+    hasBookmarked: false,
+    isEdited: false,
+    createdAt: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
+    author: {
+      _id: 'demo-peer-1',
+      fullName: 'Babatunde Fashola',
+      level: '400L',
+      department: 'PCT',
+      verificationStatus: 'verified',
+      role: 'student'
+    },
+    isAuthor: false
+  },
+  {
+    _id: 'demo-post-2',
+    title: 'Clinical Pharmacokinetics Study Group',
+    content: 'Hosting a 400L peer review on one-compartment IV bolus equations at the Faculty library tonight. #CPH401',
+    category: 'Exam Preparation',
+    level: '400L',
+    department: 'CPH',
+    courseCode: 'CPH 401',
+    tags: ['cph401'],
+    isPinned: false,
+    likesCount: 8,
+    repliesCount: 0,
+    reLinksCount: 2,
+    viewsCount: 27,
+    hasLiked: false,
+    hasReLinked: false,
+    hasBookmarked: false,
+    isEdited: false,
+    createdAt: new Date(Date.now() - 3600 * 1000 * 5).toISOString(),
+    author: {
+      _id: 'demo-peer-2',
+      fullName: 'Amina Bello',
+      level: '400L',
+      department: 'CPH',
+      verificationStatus: 'verified',
+      role: 'student'
+    },
+    isAuthor: false
+  }
+];
+
 export default function FeedSection({
   user,
   token,
   selectedPostId = null,
   onClearSelectedPost = null,
-  onSelectAuthor = null
+  onSelectAuthor = null,
+  onGoToVerification = null
 }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -200,7 +262,40 @@ export default function FeedSection({
       setError(null);
 
       if (token && token.startsWith('demo-')) {
-        setPosts([]);
+        let demoList = [...DEMO_FEED_POSTS];
+        if (selectedPostId) {
+          demoList = demoList.filter((p) => p._id === selectedPostId);
+        } else {
+          if (activeView === 'bookmarks') {
+            demoList = demoList.filter((p) => p.hasBookmarked);
+          }
+          if (activeLevelVal !== 'All Levels') {
+            demoList = demoList.filter((p) => p.level === activeLevelVal || p.level === 'All Levels');
+          }
+          if (activeCategoryVal !== 'All') {
+            demoList = demoList.filter((p) => p.category === activeCategoryVal);
+          }
+          if (activeDeptVal !== 'all') {
+            demoList = demoList.filter((p) => p.department === activeDeptVal);
+          }
+          if (activeCourseVal.trim()) {
+            const norm = activeCourseVal.trim().toUpperCase().replace(/\s+/g, '');
+            demoList = demoList.filter((p) => (p.courseCode || '').toUpperCase().replace(/\s+/g, '') === norm);
+          }
+          if (activeTagVal) {
+            demoList = demoList.filter((p) => Array.isArray(p.tags) && p.tags.includes(activeTagVal));
+          }
+          if (activeSearch.trim()) {
+            const q = activeSearch.trim().toLowerCase();
+            demoList = demoList.filter(
+              (p) =>
+                p.title?.toLowerCase().includes(q) ||
+                p.content?.toLowerCase().includes(q) ||
+                p.courseCode?.toLowerCase().includes(q)
+            );
+          }
+        }
+        setPosts(sortPostsList(demoList));
         setPage(1);
         setTotalPages(1);
         return;
@@ -232,11 +327,36 @@ export default function FeedSection({
 
       if (activeView === 'bookmarks') {
         const data = await fetchBookmarks(token);
-        const bookmarkedPosts = (data.bookmarks || []).map((b) => ({
+        let bookmarkedPosts = (data.bookmarks || []).map((b) => ({
           ...b.post,
           hasBookmarked: true
         }));
-        setPosts(bookmarkedPosts);
+        if (activeLevelVal !== 'All Levels') {
+          bookmarkedPosts = bookmarkedPosts.filter((p) => p.level === activeLevelVal || p.level === 'All Levels');
+        }
+        if (activeCategoryVal !== 'All') {
+          bookmarkedPosts = bookmarkedPosts.filter((p) => p.category === activeCategoryVal);
+        }
+        if (activeDeptVal !== 'all') {
+          bookmarkedPosts = bookmarkedPosts.filter((p) => p.department === activeDeptVal);
+        }
+        if (activeCourseVal.trim()) {
+          const norm = activeCourseVal.trim().toUpperCase().replace(/\s+/g, '');
+          bookmarkedPosts = bookmarkedPosts.filter((p) => (p.courseCode || '').toUpperCase().replace(/\s+/g, '') === norm);
+        }
+        if (activeTagVal) {
+          bookmarkedPosts = bookmarkedPosts.filter((p) => Array.isArray(p.tags) && p.tags.includes(activeTagVal));
+        }
+        if (activeSearch.trim()) {
+          const q = activeSearch.trim().toLowerCase();
+          bookmarkedPosts = bookmarkedPosts.filter(
+            (p) =>
+              p.title?.toLowerCase().includes(q) ||
+              p.content?.toLowerCase().includes(q) ||
+              p.courseCode?.toLowerCase().includes(q)
+          );
+        }
+        setPosts(sortPostsList(bookmarkedPosts));
         setPage(1);
         setTotalPages(1);
       } else {
@@ -1146,7 +1266,20 @@ export default function FeedSection({
             <span>Posting & Interaction Restricted to Verified Pharmacy Students</span>
           </div>
           <p style={{ fontSize: '12px', marginTop: '4px' }}>
-            Your account is currently <strong>{user?.verificationStatus?.toUpperCase() || 'UNVERIFIED'}</strong>. You can browse public faculty discussions, but must submit your UNILAG ID card in the <strong>Student Verification</strong> tab to publish posts, reply, or like discussions.
+            Your account is currently <strong>{user?.verificationStatus?.toUpperCase() || 'UNVERIFIED'}</strong>. You can browse public faculty discussions, but must submit your UNILAG ID card in the{' '}
+            {onGoToVerification ? (
+              <button
+                type="button"
+                onClick={onGoToVerification}
+                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                data-testid="go-to-verification-link"
+              >
+                Student Verification
+              </button>
+            ) : (
+              <strong>Student Verification</strong>
+            )}{' '}
+            tab to publish posts, reply, or like discussions.
           </p>
         </div>
       )}
@@ -1304,8 +1437,8 @@ export default function FeedSection({
         </div>
       )}
 
-      {/* Feed Filters & Search Toolbar (visible on For You & Following views) */}
-      {!selectedPostId && (activeView === 'feed' || activeView === 'following') && (
+      {/* Feed Filters & Search Toolbar (visible on For You, Following & Bookmarks views) */}
+      {!selectedPostId && (activeView === 'feed' || activeView === 'following' || activeView === 'bookmarks') && (
         <div className="feed-search-toolbar" data-testid="feed-filters-toolbar">
           {/* Single-row search bar */}
           <form onSubmit={handleSearchSubmit} className="feed-search-row">

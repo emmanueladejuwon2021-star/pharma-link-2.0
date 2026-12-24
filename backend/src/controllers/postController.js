@@ -335,6 +335,7 @@ async function getFeed(req, res, next) {
       safe.hasLiked = likedPostIds.has(pid);
       safe.hasReLinked = relinkedPostIds.has(pid);
       safe.hasBookmarked = bookmarkedPostIds.has(pid);
+      safe.viewsCount = (Number(safe.viewsCount) || 0) + 1;
       if (feed === 'following' && relinkedByMap.has(pid)) {
         const authorId = safe.author && typeof safe.author === 'object' ? String(safe.author._id) : String(safe.author);
         if (!followingSet || !followingSet.has(authorId)) {
@@ -343,6 +344,28 @@ async function getFeed(req, res, next) {
       }
       return safe;
     });
+
+    // Personalize "For You" default sort by boosting posts matching student's level/department (keeping pinned on top)
+    if (feed !== 'following' && sort !== 'popular' && req.user && (!level || level === 'All Levels') && (!department || department === 'all')) {
+      const userLevel = req.user.level;
+      const userDept = req.user.department;
+      const scorePost = (p) => (p.level === userLevel ? 2 : 0) + (userDept && p.department === userDept ? 1 : 0);
+      safePosts.sort((a, b) => {
+        const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        const scoreDiff = scorePost(b) - scorePost(a);
+        if (scoreDiff !== 0) return scoreDiff;
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      });
+    }
+
+    // Track feed impressions asynchronously
+    if (posts.length > 0) {
+      const viewedIds = posts.map((p) => p._id);
+      Post.updateMany({ _id: { $in: viewedIds } }, { $inc: { viewsCount: 1 } }).catch((err) => {
+        if (process.env.NODE_ENV !== 'test') console.error('Failed to increment feed viewsCount:', err.message);
+      });
+    }
 
     return res.status(200).json({
       success: true,

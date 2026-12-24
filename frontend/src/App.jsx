@@ -565,6 +565,7 @@ export default function App() {
                     selectedPostId={selectedPostId}
                     onClearSelectedPost={clearSelectedPost}
                     onSelectAuthor={openPeerProfile}
+                    onGoToVerification={() => setActiveView('verification')}
                   />
 
                   <div className="card" data-testid="authenticated-dashboard" style={{ marginTop: '10px', marginBottom: 0 }}>
@@ -669,6 +670,10 @@ export default function App() {
         onClose={() => setIsNotificationsOpen(false)}
         token={token}
         onNotificationCountChange={(cnt) => setUnreadNotifCount(cnt)}
+        onSelectPost={(postId) => openPostInFeed(postId)}
+        onSelectMaterial={() => setActiveView('vault')}
+        onSelectAnnouncement={() => setActiveView('pans')}
+        onSelectPeer={(peer) => openPeerProfile(peer)}
       />
 
       {/* Help & Support Modal (EPIC-023) */}
