@@ -1,0 +1,780 @@
+import React, { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  ShieldCheck,
+  Bell,
+  Compass,
+  HelpCircle,
+  Layers,
+  User as UserIcon,
+  GraduationCap,
+  LogOut,
+  CheckCircle2,
+  Search,
+  ShieldAlert,
+  Trophy,
+  Sun,
+  Moon
+} from 'lucide-react';
+import AuthModal from './components/AuthModal';
+import VerificationSection from './components/VerificationSection';
+import AcademicSection from './components/AcademicSection';
+import ProfileSection from './components/ProfileSection';
+import FeedSection from './components/FeedSection';
+import MaterialsSection from './components/MaterialsSection';
+import AnnouncementsSection from './components/AnnouncementsSection';
+import AdminConsole from './components/AdminConsole';
+import SearchModal from './components/SearchModal';
+import NotificationsModal from './components/NotificationsModal';
+import GamificationSection from './components/GamificationSection';
+import HelpSupportModal from './components/HelpSupportModal';
+import QuizQuestsSection from './components/QuizQuestsSection';
+import PeerProfileModal from './components/PeerProfileModal';
+import { fetchUnreadCount } from './api/notifications';
+import './App.css';
+
+export default function App() {
+  const [health, setHealth] = useState({
+    loading: true,
+    status: 'checking',
+    data: null,
+    error: null
+  });
+
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(() => localStorage.getItem('pharmalink_token') || null);
+  const [activeView, setActiveView] = useState('feed'); // 'feed' | 'verification' | 'levels' | 'profile' | 'vault' | 'pans' | 'admin'
+  const [vaultTab, setVaultTab] = useState('materials'); // 'materials' | 'courses'
+  const [selectedPostId, setSelectedPostId] = useState(() => {
+    try {
+      const m = window.location.hash.match(/^#post\/([^/?#]+)$/);
+      return m ? decodeURIComponent(m[1]) : null;
+    } catch (_) {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const syncHash = () => {
+      try {
+        const m = window.location.hash.match(/^#post\/([^/?#]+)$/);
+        if (m) {
+          setSelectedPostId(decodeURIComponent(m[1]));
+          setActiveView('feed');
+        }
+      } catch (_) {}
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  const openPostInFeed = (postId) => {
+    if (!postId) {
+      setActiveView('feed');
+      return;
+    }
+    setSelectedPostId(postId);
+    setActiveView('feed');
+    try {
+      window.history.replaceState(null, '', `#post/${encodeURIComponent(postId)}`);
+    } catch (_) {}
+  };
+
+  const clearSelectedPost = () => {
+    setSelectedPostId(null);
+    try {
+      if (window.location.hash.startsWith('#post/')) {
+        window.history.replaceState(null, '', '#feed');
+      }
+    } catch (_) {}
+  };
+
+  // Modals
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [selectedPeer, setSelectedPeer] = useState(null);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+
+  const openPeerProfile = (peer) => {
+    if (!peer) {
+      setActiveView('profile');
+      return;
+    }
+    const peerId = peer._id || peer.id;
+    if (user?._id && peerId && String(user._id) === String(peerId)) {
+      setActiveView('profile');
+      return;
+    }
+    setSelectedPeer(peer);
+  };
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('pharmalink_theme');
+      if (saved === 'light' || saved === 'dark') return saved;
+      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) {
+        return 'dark';
+      }
+    } catch (_) {}
+    return 'light';
+  });
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = theme;
+    try {
+      localStorage.setItem('pharmalink_theme', theme);
+    } catch (_) {}
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json ? res.json() : {};
+      })
+      .then((data) => {
+        setHealth({
+          loading: false,
+          status: 'online',
+          data,
+          error: null
+        });
+      })
+      .catch((err) => {
+        setHealth({
+          loading: false,
+          status: 'offline',
+          data: null,
+          error: err.message
+        });
+      });
+  }, []);
+
+  // Fetch authenticated session if token exists
+  useEffect(() => {
+    if (!token) {
+      setUser(null);
+      return;
+    }
+
+    if (token.startsWith('demo-')) {
+      const stored = localStorage.getItem('pharmalink_user');
+      if (stored) {
+        try {
+          setUser(JSON.parse(stored));
+        } catch (_) {}
+      }
+      return;
+    }
+
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Session invalid');
+        return res.json();
+      })
+      .then((data) => {
+        setUser(data.user);
+        // Load initial unread notifications count
+        fetchUnreadCount({ token })
+          .then((nd) => setUnreadNotifCount(nd.unreadCount || 0))
+          .catch(() => {});
+      })
+      .catch(() => {
+        localStorage.removeItem('pharmalink_token');
+        setToken(null);
+        setUser(null);
+      });
+  }, [token]);
+
+  const handleAuthSuccess = (newToken, newUser) => {
+    localStorage.setItem('pharmalink_token', newToken);
+    if (newUser) {
+      localStorage.setItem('pharmalink_user', JSON.stringify(newUser));
+    }
+    setToken(newToken);
+    setUser(newUser);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('pharmalink_token');
+    localStorage.removeItem('pharmalink_user');
+    setToken(null);
+    setUser(null);
+    setActiveView('feed');
+  };
+
+  const handleStatusUpdated = (newStatus) => {
+    if (user) {
+      setUser({ ...user, verificationStatus: newStatus });
+    }
+  };
+
+  const isStaff = user && (user.role === 'admin' || user.role === 'moderator');
+
+  return (
+    <div className="app-container" data-testid="pharmalink-app">
+      {/* Header */}
+      <header className="app-header">
+        <div className="brand-section">
+          <div className="logo-badge">PANS</div>
+          <div className="brand-title">
+            BD-Pharm
+            <span className="tagline">| UNILAG Pharmacy Network</span>
+          </div>
+        </div>
+
+        <div className="header-actions">
+          {/* Light / Dark Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            data-testid="theme-toggle-btn"
+            className="header-icon-btn"
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            <span className="theme-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+
+          {user ? (
+            <>
+              {/* Global Search Button */}
+              <button
+                onClick={() => setIsSearchOpen(true)}
+                data-testid="header-search-btn"
+                className="header-icon-btn"
+                title="Search (Posts, Vault, Students)"
+                aria-label="Search BD-Pharm"
+              >
+                <Search size={15} />
+                <span className="search-hint">Search</span>
+              </button>
+
+              {/* Notifications Button */}
+              <button
+                onClick={() => setIsNotificationsOpen(true)}
+                data-testid="header-notifications-btn"
+                className="header-icon-btn"
+                title="Notifications"
+                aria-label="Notifications"
+                style={{ position: 'relative' }}
+              >
+                <Bell size={16} />
+                {unreadNotifCount > 0 && (
+                  <span
+                    data-testid="unread-badge"
+                    style={{
+                      position: 'absolute',
+                      top: '-4px',
+                      right: '-4px',
+                      background: 'var(--danger)',
+                      color: '#ffffff',
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      borderRadius: '999px',
+                      padding: '1px 5px',
+                      lineHeight: 1.2
+                    }}
+                  >
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </button>
+
+              {/* User Session Badge */}
+              <div
+                className="user-badge"
+                data-testid="user-session-badge"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setActiveView('profile')}
+                title="View profile"
+              >
+                <span className="user-avatar" aria-hidden="true">
+                  {(user.fullName || 'U').charAt(0).toUpperCase()}
+                </span>
+                <span className="user-pill-name">
+                  <strong className="user-badge-text">
+                    {(user.fullName || '').replace(/\s*\(Demo Student\)\s*/i, '')}
+                  </strong>
+                  <span className="user-pill-level">{user.level}</span>
+                </span>
+                {user.verificationStatus === 'verified' && (
+                  <span
+                    title="Verified Pharmacy Student"
+                    style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}
+                  >
+                    <CheckCircle2 size={13} color="var(--success)" />
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="signout-btn"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut size={15} />
+                <span className="signout-label">Sign out</span>
+              </button>
+            </>
+          ) : null}
+        </div>
+      </header>
+
+      {/* Main Body */}
+      <div className="app-body">
+        {/* Sidebar */}
+        <aside className="sidebar" aria-label="Primary navigation">
+          <div className="nav-group-label">Main</div>
+          <a
+            href="#feed"
+            className={`nav-link ${activeView === 'feed' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              clearSelectedPost();
+              setActiveView('feed');
+            }}
+            data-testid="nav-feed"
+          >
+            <Compass />
+            <span>Home</span>
+          </a>
+          <a
+            href="#vault"
+            className={`nav-link ${activeView === 'vault' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('vault');
+            }}
+            data-testid="nav-vault"
+          >
+            <BookOpen />
+            <span>Vault</span>
+          </a>
+          <a
+            href="#levels"
+            className={`nav-link ${activeView === 'levels' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('levels');
+            }}
+            data-testid="nav-levels"
+          >
+            <GraduationCap />
+            <span>Courses</span>
+          </a>
+          <a
+            href="#pans"
+            className={`nav-link ${activeView === 'pans' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('pans');
+            }}
+            data-testid="nav-pans"
+          >
+            <Bell />
+            <span>PANS</span>
+          </a>
+
+          <div className="nav-divider" />
+          <div className="nav-group-label">Study & Rank</div>
+          <a
+            href="#quizzes"
+            className={`nav-link ${activeView === 'quizzes' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('quizzes');
+            }}
+            data-testid="nav-quizzes"
+          >
+            <Layers />
+            <span>Quizzes</span>
+          </a>
+          <a
+            href="#leaderboards"
+            className={`nav-link ${activeView === 'gamification' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('gamification');
+            }}
+            data-testid="nav-gamification"
+          >
+            <Trophy />
+            <span>Leaderboards</span>
+          </a>
+
+          <div className="nav-divider" />
+          <div className="nav-group-label">Account</div>
+          <a
+            href="#profile"
+            className={`nav-link ${activeView === 'profile' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('profile');
+            }}
+            data-testid="nav-profile"
+          >
+            <UserIcon />
+            <span>Profile</span>
+          </a>
+          <a
+            href="#verification"
+            className={`nav-link ${activeView === 'verification' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('verification');
+            }}
+            data-testid="nav-verification"
+          >
+            <ShieldCheck />
+            <span>Verify</span>
+          </a>
+          {isStaff && (
+            <a
+              href="#admin"
+              className={`nav-link ${activeView === 'admin' ? 'active' : ''}`}
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('admin');
+              }}
+              data-testid="nav-admin"
+              style={{ color: 'var(--accent, #eab308)' }}
+            >
+              <ShieldAlert />
+              <span>Admin</span>
+            </a>
+          )}
+          <a
+            href="#support"
+            className="nav-link"
+            data-testid="nav-support"
+            onClick={(e) => {
+              e.preventDefault();
+              setIsSupportOpen(true);
+            }}
+          >
+            <HelpCircle />
+            <span>Help</span>
+          </a>
+        </aside>
+
+        {/* Content */}
+        <main className="main-content">
+          {!user ? (
+            <>
+              <div className="notice-box">
+                <strong>Welcome to BD-Pharm:</strong> A dedicated, private academic and social network
+                restricted strictly to verified 200L–500L Pharmacy students at the University of Lagos.
+              </div>
+              <AuthModal onAuthSuccess={handleAuthSuccess} />
+            </>
+          ) : (
+            <div>
+              {/* Verification Section */}
+              {activeView === 'verification' && (
+                <VerificationSection
+                  user={user}
+                  token={token}
+                  onStatusUpdated={handleStatusUpdated}
+                />
+              )}
+
+              {/* Academic Structure Section (EPIC-004) */}
+              {activeView === 'levels' && <AcademicSection user={user} token={token} />}
+
+              {/* User Profile, Student Directory & Verification */}
+              {activeView === 'profile' && (
+                <div className="profile-shell">
+                  <ProfileSection
+                    user={user}
+                    token={token}
+                    onProfileUpdated={(updatedUser) => setUser(updatedUser)}
+                  />
+                  <VerificationSection
+                    user={user}
+                    token={token}
+                    onStatusUpdated={handleStatusUpdated}
+                  />
+                </div>
+              )}
+
+              {/* Vault: Materials & Courses (decluttered with tabs) */}
+              {activeView === 'vault' && (
+                <div>
+                  <div
+                    className="segmented-tabs"
+                    style={{ marginBottom: '10px' }}
+                    role="tablist"
+                    aria-label="Vault sections"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={vaultTab === 'materials'}
+                      onClick={() => setVaultTab('materials')}
+                      className={`segmented-tab-btn ${vaultTab === 'materials' ? 'active' : ''}`}
+                    >
+                      Materials
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={vaultTab === 'courses'}
+                      onClick={() => setVaultTab('courses')}
+                      className={`segmented-tab-btn ${vaultTab === 'courses' ? 'active' : ''}`}
+                    >
+                      Courses
+                    </button>
+                  </div>
+                  {vaultTab === 'materials' ? (
+                    <MaterialsSection user={user} token={token} />
+                  ) : (
+                    <AcademicSection user={user} token={token} />
+                  )}
+                </div>
+              )}
+
+              {/* Official PANS Announcements Section (EPIC-015) */}
+              {activeView === 'pans' && <AnnouncementsSection user={user} token={token} />}
+
+              {/* Points, Badges & Leaderboards (EPIC-018 & EPIC-021) */}
+              {activeView === 'gamification' && <GamificationSection token={token} user={user} />}
+
+              {/* Daily Dose Quizzes & Side Quests (EPIC-019 & EPIC-020) */}
+              {activeView === 'quizzes' && <QuizQuestsSection user={user} token={token} />}
+
+              {/* Admin Console & Verification Queue (EPIC-016 & EPIC-017) */}
+              {activeView === 'admin' && isStaff && <AdminConsole token={token} currentUser={user} />}
+
+              {/* Clean Home Feed View */}
+              {activeView === 'feed' && (
+                <div>
+                  <FeedSection
+                    user={user}
+                    token={token}
+                    selectedPostId={selectedPostId}
+                    onClearSelectedPost={clearSelectedPost}
+                    onSelectAuthor={openPeerProfile}
+                  />
+
+                  <div className="card" data-testid="authenticated-dashboard" style={{ marginTop: '10px', marginBottom: 0 }}>
+                    <h2 className="card-title">Welcome back, {user.fullName}!</h2>
+                    <p className="card-subtitle">
+                      Academic Level: <strong>{user.level}</strong> &bull; Verification Status:{' '}
+                      <span
+                        style={{
+                          textTransform: 'uppercase',
+                          fontWeight: 600,
+                          color: user.verificationStatus === 'verified' ? 'var(--success)' : 'var(--accent)'
+                        }}
+                      >
+                        {user.verificationStatus}
+                      </span>
+                    </p>
+
+                    <div className="feature-grid">
+                      <button
+                        type="button"
+                        className="feature-box feature-box-btn"
+                        onClick={() => setActiveView('pans')}
+                        data-testid="home-shortcut-pans"
+                      >
+                        <h4>PANS Announcements</h4>
+                        <p>
+                          Stay informed with official faculty news, election circulars, and level representative updates.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="feature-box feature-box-btn"
+                        onClick={() => setIsSearchOpen(true)}
+                        data-testid="home-shortcut-search"
+                      >
+                        <h4>Global Search & Discovery</h4>
+                        <p>
+                          Instantly find lecture notes, past questions, and fellow pharmacy students across 200L to 500L.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="feature-box feature-box-btn"
+                        onClick={() => setActiveView('vault')}
+                        data-testid="home-shortcut-vault"
+                      >
+                        <h4>Materials Vault</h4>
+                        <p>
+                          Access verified pharmacy lecture notes, past questions, lab resources, and summary sheets.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="feature-box feature-box-btn"
+                        onClick={() => setActiveView('verification')}
+                        data-testid="home-shortcut-verification"
+                      >
+                        <h4>Student Verification</h4>
+                        <p>
+                          Current status:{' '}
+                          <strong style={{ textTransform: 'capitalize' }}>
+                            {user.verificationStatus}
+                          </strong>.
+                          Submit your UNILAG ID card or signed course form for community privileges.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Global Search Modal (EPIC-013) */}
+      <SearchModal
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        token={token}
+        user={user}
+        onSelectPost={(post) => openPostInFeed(post?._id)}
+        onSelectMaterial={() => setActiveView('vault')}
+        onSelectStudent={(stu) => openPeerProfile(stu)}
+      />
+
+      {/* Peer Student Profile Modal */}
+      <PeerProfileModal
+        isOpen={Boolean(selectedPeer)}
+        onClose={() => setSelectedPeer(null)}
+        peer={selectedPeer}
+        currentUser={user}
+        token={token}
+      />
+
+      {/* Notifications Modal (EPIC-014) */}
+      <NotificationsModal
+        isOpen={isNotificationsOpen}
+        onClose={() => setIsNotificationsOpen(false)}
+        token={token}
+        onNotificationCountChange={(cnt) => setUnreadNotifCount(cnt)}
+      />
+
+      {/* Help & Support Modal (EPIC-023) */}
+      <HelpSupportModal
+        isOpen={isSupportOpen}
+        onClose={() => setIsSupportOpen(false)}
+        token={token}
+        currentUser={user}
+      />
+
+      {/* Mobile Bottom Navigation Bar */}
+      {user && (
+        <nav className="mobile-nav" data-testid="mobile-nav" aria-label="Mobile navigation">
+          <button
+            type="button"
+            onClick={() => setActiveView('feed')}
+            className={`mobile-nav-link ${activeView === 'feed' ? 'active' : ''}`}
+            data-testid="mobile-nav-feed"
+          >
+            <Compass />
+            <span>Feed</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('vault')}
+            className={`mobile-nav-link ${activeView === 'vault' ? 'active' : ''}`}
+            data-testid="mobile-nav-vault"
+          >
+            <BookOpen />
+            <span>Vault</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('quizzes')}
+            className={`mobile-nav-link ${activeView === 'quizzes' ? 'active' : ''}`}
+            data-testid="mobile-nav-quizzes"
+          >
+            <Layers />
+            <span>Quizzes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('pans')}
+            className={`mobile-nav-link ${activeView === 'pans' ? 'active' : ''}`}
+            data-testid="mobile-nav-pans"
+          >
+            <Bell />
+            <span>PANS</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('profile')}
+            className={`mobile-nav-link ${activeView === 'profile' ? 'active' : ''}`}
+            data-testid="mobile-nav-profile"
+          >
+            <UserIcon />
+            <span>Profile</span>
+          </button>
+          {isStaff && (
+            <button
+              type="button"
+              onClick={() => setActiveView('admin')}
+              className={`mobile-nav-link ${activeView === 'admin' ? 'active' : ''}`}
+              data-testid="mobile-nav-admin"
+              style={{ color: activeView === 'admin' ? 'var(--primary)' : 'var(--accent, #eab308)' }}
+            >
+              <ShieldAlert />
+              <span>Admin</span>
+            </button>
+          )}
+        </nav>
+      )}
+
+      {/* Footer */}
+      <footer className="app-footer">
+        BD-Pharm &copy; {new Date().getFullYear()} Faculty of Pharmacy, University of Lagos. All rights reserved.
+        {' · '}
+        <button
+          type="button"
+          onClick={() => setIsSupportOpen(true)}
+          data-testid="open-support-btn"
+          style={{
+            background: 'none',
+            border: 'none',
+            color: 'var(--primary)',
+            cursor: 'pointer',
+            padding: 0,
+            font: 'inherit',
+            textDecoration: 'underline'
+          }}
+        >
+          Help & Support
+        </button>
+        {' · '}
+        {health.status === 'online' ? (
+          <span className="status-pill online footer-status" data-testid="api-status-online">
+            <span className="indicator-dot"></span>
+            Core API Connected
+          </span>
+        ) : (
+          <span className="status-pill offline footer-status" data-testid="api-status-offline">
+            <span className="indicator-dot"></span>
+            {health.loading ? 'Connecting API...' : 'API Detached'}
+          </span>
+        )}
+      </footer>
+    </div>
+  );
+}

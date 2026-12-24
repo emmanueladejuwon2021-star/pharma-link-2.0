@@ -1,0 +1,30 @@
+{
+  "name": "pharmalink-unilag",
+  "version": "1.0.0",
+  "description": "Private academic and social network for verified UNILAG Faculty of Pharmacy students",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend",
+    "shared"
+  ],
+  "scripts": {
+    "dev": "npm run build --workspace=@pharmalink/frontend && node backend/src/server.js",
+    "start": "node backend/src/server.js",
+    "build": "npm run build --workspace=@pharmalink/frontend",
+    "test": "npm run test --workspaces --if-present",
+    "test:backend": "npm run test --workspace=@pharmalink/backend",
+    "test:frontend": "npm run test --workspace=@pharmalink/frontend",
+    "lint": "npm run lint --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "dependencies": {
+    "serverless-http": "^4.0.0"
+  }
+}

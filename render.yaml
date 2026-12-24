@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: pharmalink-unilag-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --workspace=shared --workspace=backend
+    startCommand: node backend/src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 5000
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: CLIENT_URL
+        sync: false
+      - key: STORAGE_PROVIDER
+        value: local
