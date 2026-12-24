@@ -141,7 +141,7 @@ function inspectTursoConfig() {
 }
 
 function loadCreateClient(url) {
-  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
   if (isServerless && isRemoteTursoUrl(url)) {
     try {
       return require('@libsql/client/web').createClient;

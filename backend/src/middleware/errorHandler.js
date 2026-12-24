@@ -24,6 +24,9 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
   }
 
   const isProd = process.env.NODE_ENV === 'production';
+  if (statusCode >= 500) {
+    console.error('[API Error]', req.method, req.originalUrl, err.name || 'Error', err.message, err.stack);
+  }
   if (isProd && statusCode >= 500) {
     message = 'Internal Server Error';
   }
