@@ -186,9 +186,49 @@ describe('Decluttered AdminConsole UI', () => {
     expect(screen.getByTestId('bulk-reject-verifications-btn')).toHaveTextContent('Reject Selected (1)');
   });
 
-  it('renders numeric 0 KPIs and Analytics demo note cleanly without errors in demo mode', async () => {
-    global.fetch = vi.fn();
-    render(<AdminConsole token="demo-admin-token" currentUser={ADMIN_USER} />);
+  it('renders numeric 0 KPIs and Analytics cleanly from live zeroed API responses without errors', async () => {
+    global.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/api/admin/metrics')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            metrics: {
+              totalStudents: 0,
+              verifiedStudents: 0,
+              verificationRate: 0,
+              pendingVerifications: 0,
+              pendingReports: 0
+            }
+          })
+        };
+      }
+      if (u.includes('/api/admin/verifications')) {
+        return { ok: true, json: async () => ({ success: true, requests: [] }) };
+      }
+      if (u.includes('/api/analytics/summary')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            summary: {
+              users: { total: 0, suspended: 0 },
+              posts: { total: 0, views: 0 },
+              materials: { total: 0, downloads: 0 },
+              engagement: { comments: 0, likes: 0 },
+              reports: { total: 0, byStatus: { pending: 0 } }
+            }
+          })
+        };
+      }
+      if (u.includes('/api/analytics/timeseries')) {
+        return { ok: true, json: async () => ({ success: true, points: [] }) };
+      }
+      return { ok: true, json: async () => ({ success: true }) };
+    });
+
+    render(<AdminConsole token="live-admin-token" currentUser={ADMIN_USER} />);
 
     await waitFor(() => {
       const banner = screen.getByTestId('admin-metrics-banner');
@@ -200,9 +240,10 @@ describe('Decluttered AdminConsole UI', () => {
 
     fireEvent.click(screen.getByTestId('admin-tab-analytics'));
     await waitFor(() => {
-      expect(screen.getByTestId('analytics-panel')).toBeInTheDocument();
-      expect(screen.getByTestId('analytics-demo-note')).toBeInTheDocument();
+      const panel = screen.getByTestId('analytics-panel');
+      expect(panel).toBeInTheDocument();
+      expect(panel).toHaveTextContent('No time-series data available yet.');
     });
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('admin-error')).not.toBeInTheDocument();
   });
 });

@@ -18,17 +18,8 @@ const METRICS = [
   'verifications'
 ];
 
-const DEMO_SUMMARY = {
-  users: { total: 0, suspended: 0 },
-  posts: { total: 0, views: 0 },
-  materials: { total: 0, downloads: 0 },
-  engagement: { comments: 0, likes: 0 },
-  reports: { total: 0, byStatus: { pending: 0 } }
-};
-
 export default function AnalyticsPanel({ token, embedded = false }) {
-  const isDemo = !token || token.startsWith('demo-');
-  const [summary, setSummary] = useState(isDemo ? DEMO_SUMMARY : null);
+  const [summary, setSummary] = useState(null);
   const [metric, setMetric] = useState('users');
   const [days, setDays] = useState(30);
   const [points, setPoints] = useState([]);
@@ -37,11 +28,7 @@ export default function AnalyticsPanel({ token, embedded = false }) {
   const [error, setError] = useState('');
 
   async function loadSummary() {
-    if (isDemo) {
-      setSummary(DEMO_SUMMARY);
-      setError('');
-      return;
-    }
+    if (!token) return;
     setLoading(true);
     setError('');
     try {
@@ -55,10 +42,7 @@ export default function AnalyticsPanel({ token, embedded = false }) {
   }
 
   async function loadSeries(selectedMetric = metric, selectedDays = days) {
-    if (isDemo) {
-      setPoints([]);
-      return;
-    }
+    if (!token) return;
     try {
       const data = await fetchAnalyticsTimeSeries({
         metric: selectedMetric,
@@ -80,7 +64,7 @@ export default function AnalyticsPanel({ token, embedded = false }) {
   }, [token, metric, days]);
 
   async function handleExport(dataset) {
-    if (isDemo) return;
+    if (!token) return;
     setExporting(true);
     setError('');
     try {
@@ -120,7 +104,7 @@ export default function AnalyticsPanel({ token, embedded = false }) {
               loadSummary();
               loadSeries();
             }}
-            disabled={loading || isDemo}
+            disabled={loading || !token}
           >
             <RefreshCw size={13} /> Refresh
           </button>
@@ -128,7 +112,7 @@ export default function AnalyticsPanel({ token, embedded = false }) {
             type="button"
             className="btn-secondary btn-sm"
             onClick={() => handleExport('summary')}
-            disabled={exporting || isDemo}
+            disabled={exporting || !token}
           >
             <Download size={13} /> Summary CSV
           </button>
@@ -136,18 +120,12 @@ export default function AnalyticsPanel({ token, embedded = false }) {
             type="button"
             className="btn-secondary btn-sm"
             onClick={() => handleExport(metric)}
-            disabled={exporting || isDemo}
+            disabled={exporting || !token}
           >
             <Download size={13} /> Export {metric}
           </button>
         </div>
       </div>
-
-      {isDemo && (
-        <div className="admin-demo-note" data-testid="analytics-demo-note">
-          Demo preview mode: sign in with a live administrator account to view real-time trends and export CSV reports.
-        </div>
-      )}
 
       {error && (
         <div className="alert-box error" style={{ marginBottom: '12px' }}>

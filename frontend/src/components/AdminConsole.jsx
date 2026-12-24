@@ -50,12 +50,6 @@ import {
 } from '../api/academic';
 import AnalyticsPanel from './AnalyticsPanel';
 import { exportToCsv } from '../utils/exportCsv';
-import {
-  FALLBACK_ADMIN_METRICS,
-  FALLBACK_VERIFICATIONS,
-  FALLBACK_USERS,
-  FALLBACK_REPORTS
-} from '../data/mockFallbackData';
 
 const LEVELS = ['200L', '300L', '400L', '500L'];
 const DEPARTMENTS = ['CPH', 'PCH', 'PCT', 'PCG', 'PCL'];
@@ -249,57 +243,37 @@ export default function AdminConsole({ token, currentUser }) {
   }
 
   async function loadMetrics() {
+    if (!token) return;
     try {
-      if (token?.startsWith('demo-') || !token) {
-        setMetrics(FALLBACK_ADMIN_METRICS);
-        return;
-      }
       const data = await fetchAdminMetrics({ token });
       setMetrics(data.metrics);
-    } catch {
-      setMetrics(FALLBACK_ADMIN_METRICS);
+    } catch (err) {
+      setError(err.message || 'Failed to load admin metrics.');
     }
   }
 
   async function loadVerifications() {
+    if (!token) return;
     try {
       setLoading(true);
       setError('');
       setSelectedVerifications([]);
-      if (token?.startsWith('demo-') || !token) {
-        setVerifications(FALLBACK_VERIFICATIONS);
-        return;
-      }
       const data = await fetchVerificationQueue({ status: 'pending', token });
       setVerifications(data.requests || []);
-    } catch {
-      setVerifications(FALLBACK_VERIFICATIONS);
+    } catch (err) {
+      setVerifications([]);
+      setError(err.message || 'Failed to load verification requests.');
     } finally {
       setLoading(false);
     }
   }
 
   async function loadUsers(targetPage = userPage, searchOverride) {
+    if (!token) return;
     const queryText = searchOverride !== undefined ? searchOverride : userSearch;
     try {
       setLoading(true);
       setError('');
-      if (token?.startsWith('demo-') || !token) {
-        let list = [...FALLBACK_USERS];
-        if (queryText.trim()) {
-          const q = queryText.toLowerCase();
-          list = list.filter(
-            (u) =>
-              u.fullName?.toLowerCase().includes(q) ||
-              u.matricNumber?.toLowerCase().includes(q) ||
-              u.email?.toLowerCase().includes(q)
-          );
-        }
-        setUsers(list);
-        setUserPage(1);
-        setUserTotalPages(1);
-        return;
-      }
       const data = await fetchPlatformUsers({
         search: queryText.trim() || undefined,
         level: userLevel,
@@ -314,41 +288,35 @@ export default function AdminConsole({ token, currentUser }) {
       setUsers(data.users || []);
       setUserPage(data.pagination?.page || targetPage);
       setUserTotalPages(data.pagination?.totalPages || 1);
-    } catch {
-      setUsers(FALLBACK_USERS);
+    } catch (err) {
+      setUsers([]);
+      setError(err.message || 'Failed to load users.');
     } finally {
       setLoading(false);
     }
   }
 
   async function loadReports() {
+    if (!token) return;
     try {
       setLoading(true);
       setError('');
       setSelectedReports([]);
-      if (token?.startsWith('demo-') || !token) {
-        setReports(FALLBACK_REPORTS);
-        return;
-      }
       const data = await fetchReportsQueue({ status: 'pending', token });
       setReports(data.reports || []);
-    } catch {
-      setReports(FALLBACK_REPORTS);
+    } catch (err) {
+      setReports([]);
+      setError(err.message || 'Failed to load moderation reports.');
     } finally {
       setLoading(false);
     }
   }
 
   async function loadAuditLogs(targetPage = auditPage) {
+    if (!token) return;
     try {
       setLoading(true);
       setError('');
-      if (token?.startsWith('demo-') || !token) {
-        setAuditLogs([]);
-        setAuditPage(1);
-        setAuditTotalPages(1);
-        return;
-      }
       const data = await fetchAuditLogs({ action: auditActionFilter, page: targetPage, limit: 25, token });
       setAuditLogs(data.logs || []);
       setAuditPage(data.pagination?.page || targetPage);
@@ -361,13 +329,10 @@ export default function AdminConsole({ token, currentUser }) {
   }
 
   async function loadTickets() {
+    if (!token) return;
     try {
       setLoading(true);
       setError('');
-      if (token?.startsWith('demo-') || !token) {
-        setTickets([]);
-        return;
-      }
       const data = await fetchTickets({ token });
       setTickets(data.tickets || []);
     } catch (err) {
@@ -378,14 +343,10 @@ export default function AdminConsole({ token, currentUser }) {
   }
 
   async function loadAcademic() {
+    if (!token) return;
     try {
       setLoading(true);
       setError('');
-      if (token?.startsWith('demo-') || !token) {
-        setSessions([]);
-        setCourses([]);
-        return;
-      }
       const [sessRes, courseRes] = await Promise.all([
         fetchAcademicSessions(token),
         fetchCourses(token)
@@ -404,11 +365,6 @@ export default function AdminConsole({ token, currentUser }) {
       setProcessingId(id);
       setError('');
       setSuccessMsg('');
-      if (token?.startsWith('demo-') || !token) {
-        setVerifications((prev) => prev.filter((v) => v._id !== id));
-        setSuccessMsg('Student verification approved.');
-        return;
-      }
       await approveVerification(id, { token });
       setVerifications((prev) => prev.filter((v) => v._id !== id));
       setSelectedVerifications((prev) => prev.filter((x) => x !== id));
@@ -428,9 +384,7 @@ export default function AdminConsole({ token, currentUser }) {
       if (rejectModal.mode === 'bulk') {
         setBulkProcessing(true);
         setError('');
-        if (!(token?.startsWith('demo-') || !token)) {
-          await bulkVerifications(selectedVerifications, 'reject', reason, { token });
-        }
+        await bulkVerifications(selectedVerifications, 'reject', reason, { token });
         setVerifications((prev) => prev.filter((v) => !selectedVerifications.includes(v._id)));
         setSelectedVerifications([]);
         setSuccessMsg('Selected verifications rejected.');
@@ -438,9 +392,7 @@ export default function AdminConsole({ token, currentUser }) {
       } else {
         setProcessingId(rejectModal.id);
         setError('');
-        if (!(token?.startsWith('demo-') || !token)) {
-          await rejectVerification(rejectModal.id, reason, { token });
-        }
+        await rejectVerification(rejectModal.id, reason, { token });
         setVerifications((prev) => prev.filter((v) => v._id !== rejectModal.id));
         setSelectedVerifications((prev) => prev.filter((x) => x !== rejectModal.id));
         setSuccessMsg('Verification request rejected.');
@@ -460,12 +412,8 @@ export default function AdminConsole({ token, currentUser }) {
     try {
       setBulkProcessing(true);
       setError('');
-      if (!(token?.startsWith('demo-') || !token)) {
-        const res = await bulkVerifications(selectedVerifications, 'approve', '', { token });
-        setSuccessMsg(res.message || 'Selected verifications approved.');
-      } else {
-        setSuccessMsg(`${selectedVerifications.length} verification(s) approved.`);
-      }
+      const res = await bulkVerifications(selectedVerifications, 'approve', '', { token });
+      setSuccessMsg(res.message || 'Selected verifications approved.');
       setVerifications((prev) => prev.filter((v) => !selectedVerifications.includes(v._id)));
       setSelectedVerifications([]);
       loadMetrics();
@@ -481,11 +429,6 @@ export default function AdminConsole({ token, currentUser }) {
       setProcessingId(userId);
       setError('');
       setSuccessMsg('');
-      if (token?.startsWith('demo-') || !token) {
-        setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, role: newRole } : u)));
-        setSuccessMsg(`User role updated to ${newRole}.`);
-        return;
-      }
       await updateUserRole(userId, newRole, { token });
       setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, role: newRole } : u)));
       setSuccessMsg(`User role updated to ${newRole}.`);
@@ -501,11 +444,6 @@ export default function AdminConsole({ token, currentUser }) {
       setProcessingId(userId);
       setError('');
       setSuccessMsg('');
-      if (token?.startsWith('demo-') || !token) {
-        setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, isSuspended: !u.isSuspended } : u)));
-        setSuccessMsg('User suspension status toggled.');
-        return;
-      }
       const res = await toggleUserSuspension(userId, { token });
       setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, isSuspended: res.isSuspended } : u)));
       setSuccessMsg(res.message);
@@ -522,11 +460,6 @@ export default function AdminConsole({ token, currentUser }) {
       setError('');
       setSuccessMsg('');
       const status = resolutionAction === 'none' ? 'dismissed' : 'resolved';
-      if (token?.startsWith('demo-') || !token) {
-        setReports((prev) => prev.filter((r) => r._id !== reportId));
-        setSuccessMsg(`Report marked as ${status}.`);
-        return;
-      }
       await resolveReport(reportId, { status, resolutionAction }, { token });
       setReports((prev) => prev.filter((r) => r._id !== reportId));
       setSelectedReports((prev) => prev.filter((x) => x !== reportId));
@@ -545,12 +478,8 @@ export default function AdminConsole({ token, currentUser }) {
     try {
       setBulkProcessing(true);
       setError('');
-      if (!(token?.startsWith('demo-') || !token)) {
-        const res = await bulkResolveReports(selectedReports, { status, resolutionAction, token });
-        setSuccessMsg(res.message || 'Reports updated.');
-      } else {
-        setSuccessMsg(`${selectedReports.length} report(s) updated.`);
-      }
+      const res = await bulkResolveReports(selectedReports, { status, resolutionAction, token });
+      setSuccessMsg(res.message || 'Reports updated.');
       setReports((prev) => prev.filter((r) => !selectedReports.includes(r._id)));
       setSelectedReports([]);
       loadMetrics();
@@ -648,11 +577,6 @@ export default function AdminConsole({ token, currentUser }) {
     try {
       setSendingBroadcast(true);
       setError('');
-      if (token?.startsWith('demo-') || !token) {
-        setSuccessMsg('Demo broadcast queued.');
-        setBroadcastMsg('');
-        return;
-      }
       const res = await sendAdminBroadcast({ message: msg, level: broadcastLevel, department: broadcastDept, token });
       setSuccessMsg(res.message || 'Broadcast sent.');
       setBroadcastMsg('');

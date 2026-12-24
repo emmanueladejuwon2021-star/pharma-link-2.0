@@ -62,67 +62,6 @@ const DEPARTMENTS = [
   { code: 'PCL', name: 'Pharmacology' }
 ];
 
-const DEMO_FEED_POSTS = [
-  {
-    _id: 'demo-post-1',
-    title: 'Pharmaceutics Lab: Emulsion Stability Checklist',
-    content: 'Remember to balance your surfactant HLB with the oil phase before Wednesday practicals. #PCT301 #pharmaceutics',
-    category: 'Lab & Practical',
-    level: '300L',
-    department: 'PCT',
-    courseCode: 'PCT 301',
-    tags: ['pct301', 'pharmaceutics'],
-    isPinned: true,
-    likesCount: 12,
-    repliesCount: 1,
-    reLinksCount: 3,
-    viewsCount: 42,
-    hasLiked: false,
-    hasReLinked: false,
-    hasBookmarked: false,
-    isEdited: false,
-    createdAt: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
-    author: {
-      _id: 'demo-peer-1',
-      fullName: 'Babatunde Fashola',
-      level: '400L',
-      department: 'PCT',
-      verificationStatus: 'verified',
-      role: 'student'
-    },
-    isAuthor: false
-  },
-  {
-    _id: 'demo-post-2',
-    title: 'Clinical Pharmacokinetics Study Group',
-    content: 'Hosting a 400L peer review on one-compartment IV bolus equations at the Faculty library tonight. #CPH401',
-    category: 'Exam Preparation',
-    level: '400L',
-    department: 'CPH',
-    courseCode: 'CPH 401',
-    tags: ['cph401'],
-    isPinned: false,
-    likesCount: 8,
-    repliesCount: 0,
-    reLinksCount: 2,
-    viewsCount: 27,
-    hasLiked: false,
-    hasReLinked: false,
-    hasBookmarked: false,
-    isEdited: false,
-    createdAt: new Date(Date.now() - 3600 * 1000 * 5).toISOString(),
-    author: {
-      _id: 'demo-peer-2',
-      fullName: 'Amina Bello',
-      level: '400L',
-      department: 'CPH',
-      verificationStatus: 'verified',
-      role: 'student'
-    },
-    isAuthor: false
-  }
-];
-
 export default function FeedSection({
   user,
   token,
@@ -132,7 +71,6 @@ export default function FeedSection({
   onGoToVerification = null
 }) {
   const [posts, setPosts] = useState([]);
-  const [demoPosts, setDemoPosts] = useState(DEMO_FEED_POSTS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
@@ -261,46 +199,6 @@ export default function FeedSection({
       if (append) setLoadingMore(true);
       else setLoading(true);
       setError(null);
-
-      if (token && token.startsWith('demo-')) {
-        let demoList = [...demoPosts];
-        if (selectedPostId) {
-          demoList = demoList.filter((p) => p._id === selectedPostId);
-        } else {
-          if (activeView === 'bookmarks') {
-            demoList = demoList.filter((p) => p.hasBookmarked);
-          }
-          if (activeLevelVal !== 'All Levels') {
-            demoList = demoList.filter((p) => p.level === activeLevelVal || p.level === 'All Levels');
-          }
-          if (activeCategoryVal !== 'All') {
-            demoList = demoList.filter((p) => p.category === activeCategoryVal);
-          }
-          if (activeDeptVal !== 'all') {
-            demoList = demoList.filter((p) => p.department === activeDeptVal);
-          }
-          if (activeCourseVal.trim()) {
-            const norm = activeCourseVal.trim().toUpperCase().replace(/\s+/g, '');
-            demoList = demoList.filter((p) => (p.courseCode || '').toUpperCase().replace(/\s+/g, '') === norm);
-          }
-          if (activeTagVal) {
-            demoList = demoList.filter((p) => Array.isArray(p.tags) && p.tags.includes(activeTagVal));
-          }
-          if (activeSearch.trim()) {
-            const q = activeSearch.trim().toLowerCase();
-            demoList = demoList.filter(
-              (p) =>
-                p.title?.toLowerCase().includes(q) ||
-                p.content?.toLowerCase().includes(q) ||
-                p.courseCode?.toLowerCase().includes(q)
-            );
-          }
-        }
-        setPosts(sortPostsList(demoList));
-        setPage(1);
-        setTotalPages(1);
-        return;
-      }
 
       if (selectedPostId) {
         const data = await fetchPostById(token, selectedPostId);
@@ -452,53 +350,6 @@ export default function FeedSection({
       ? postForm.tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
       : [];
 
-    if (token && token.startsWith('demo-')) {
-      const newPost = {
-        _id: 'post-demo-' + Date.now(),
-        title: postForm.title,
-        content: postForm.content,
-        category: postForm.category,
-        level: postForm.level,
-        department: postForm.department || null,
-        courseCode: postForm.courseCode || null,
-        tags: parsedTags,
-        isPinned: postForm.isPinned,
-        likesCount: 0,
-        repliesCount: 0,
-        reLinksCount: 0,
-        viewsCount: 1,
-        hasLiked: false,
-        hasReLinked: false,
-        hasBookmarked: false,
-        isEdited: false,
-        createdAt: new Date().toISOString(),
-        author: {
-          _id: user?._id || 'demo-author',
-          fullName: user?.fullName || 'Pharmacy Student',
-          level: user?.level || '400L',
-          department: user?.department || 'CPH',
-          verificationStatus: 'verified',
-          role: user?.role || 'student'
-        },
-        isAuthor: true
-      };
-      setDemoPosts((prev) => [newPost, ...prev]);
-      setPosts((prev) => [newPost, ...prev]);
-      setSuccessMsg('Your post has been published to the BD-Pharm network!');
-      setPostForm({
-        title: '',
-        content: '',
-        category: 'Academic Discussion',
-        level: user?.level || 'All Levels',
-        department: user?.department || '',
-        courseCode: '',
-        tags: '',
-        isPinned: false
-      });
-      setCreatorOpen(false);
-      return;
-    }
-
     try {
       setPublishing(true);
       setError(null);
@@ -542,12 +393,6 @@ export default function FeedSection({
   };
 
   const handleDeletePost = async (postId) => {
-    if (token && token.startsWith('demo-')) {
-      setDemoPosts((prev) => prev.filter((p) => p._id !== postId));
-      setPosts((prev) => prev.filter((p) => p._id !== postId));
-      setSuccessMsg('Post deleted successfully.');
-      return;
-    }
     try {
       await deletePost(token, postId);
       setPosts((prev) => prev.filter((p) => p._id !== postId));
@@ -558,13 +403,6 @@ export default function FeedSection({
   };
 
   const handleTogglePin = async (postId) => {
-    if (token && token.startsWith('demo-')) {
-      setPosts((prev) =>
-        sortPostsList(prev.map((p) => (p._id === postId ? { ...p, isPinned: !p.isPinned } : p)))
-      );
-      setSuccessMsg('Announcement pin toggled');
-      return;
-    }
     try {
       const res = await togglePinPost(token, postId);
       setPosts((prev) =>
@@ -609,15 +447,6 @@ export default function FeedSection({
       courseCode: editForm.courseCode.trim() || null,
       tags: parsedTags
     };
-    if (token && token.startsWith('demo-')) {
-      setPosts((prev) =>
-        prev.map((p) => (p._id === editingPost._id ? { ...p, ...payload, isEdited: true } : p))
-      );
-      setEditingPost(null);
-      setEditError('');
-      setSuccessMsg('Post updated successfully.');
-      return;
-    }
     try {
       setSavingEdit(true);
       setEditError('');
@@ -652,22 +481,6 @@ export default function FeedSection({
       return;
     }
     if (likingPosts[postId]) return;
-    if (token && token.startsWith('demo-')) {
-      setPosts((prev) =>
-        prev.map((p) => {
-          if (p._id === postId) {
-            const nextLiked = !p.hasLiked;
-            return {
-              ...p,
-              hasLiked: nextLiked,
-              likesCount: nextLiked ? (p.likesCount || 0) + 1 : Math.max(0, (p.likesCount || 1) - 1)
-            };
-          }
-          return p;
-        })
-      );
-      return;
-    }
     try {
       setLikingPosts((prev) => ({ ...prev, [postId]: true }));
       const res = await toggleLikePost(token, postId);
@@ -689,24 +502,6 @@ export default function FeedSection({
       return;
     }
     if (relinkingPosts[postId]) return;
-    if (token && token.startsWith('demo-')) {
-      setPosts((prev) =>
-        prev.map((p) => {
-          if (p._id === postId) {
-            const nextRe = !p.hasReLinked;
-            return {
-              ...p,
-              hasReLinked: nextRe,
-              reLinksCount: nextRe ? (p.reLinksCount || 0) + 1 : Math.max(0, (p.reLinksCount || 1) - 1)
-            };
-          }
-          return p;
-        })
-      );
-      setSuccessMsg('Re-linked to your peer network');
-      setTimeout(() => setSuccessMsg(null), 3000);
-      return;
-    }
     try {
       setRelinkingPosts((prev) => ({ ...prev, [postId]: true }));
       const res = await toggleReLinkPost(token, postId);
@@ -725,15 +520,6 @@ export default function FeedSection({
 
   const handleToggleBookmark = async (postId) => {
     if (bookmarkingPosts[postId]) return;
-    if (token && token.startsWith('demo-')) {
-      setDemoPosts((prev) => prev.map((p) => (p._id === postId ? { ...p, hasBookmarked: !p.hasBookmarked } : p)));
-      setPosts((prev) => {
-        if (activeView === 'bookmarks') return prev.filter((p) => p._id !== postId);
-        return prev.map((p) => (p._id === postId ? { ...p, hasBookmarked: !p.hasBookmarked } : p));
-      });
-      setSuccessMsg('Bookmark updated');
-      return;
-    }
     try {
       setBookmarkingPosts((prev) => ({ ...prev, [postId]: true }));
       const res = await toggleBookmarkPost(token, postId);
@@ -758,23 +544,6 @@ export default function FeedSection({
       setError('Student verification required to like comments.');
       return;
     }
-    if (token && token.startsWith('demo-')) {
-      setCommentsByPost((prev) => ({
-        ...prev,
-        [postId]: (prev[postId] || []).map((c) => {
-          if (c._id === commentId) {
-            const liked = !c.hasLiked;
-            return {
-              ...c,
-              hasLiked: liked,
-              likesCount: liked ? (c.likesCount || 0) + 1 : Math.max(0, (c.likesCount || 1) - 1)
-            };
-          }
-          return c;
-        })
-      }));
-      return;
-    }
     try {
       const res = await toggleLikeComment(token, postId, commentId);
       setCommentsByPost((prev) => ({
@@ -794,25 +563,6 @@ export default function FeedSection({
     setExpandedComments((prev) => ({ ...prev, [postId]: !isCurrentlyOpen }));
 
     if (!isCurrentlyOpen && !commentsByPost[postId]) {
-      if (token && token.startsWith('demo-')) {
-        setCommentsByPost((prev) => ({
-          ...prev,
-          [postId]: [
-            {
-              _id: 'sample-comm-1',
-              content: 'Emulsion stability requires surfactant HLB balance matching the oil phase.',
-              createdAt: new Date().toISOString(),
-              author: {
-                fullName: 'Babatunde Fashola',
-                level: '400L',
-                verificationStatus: 'verified'
-              },
-              likesCount: 3
-            }
-          ]
-        }));
-        return;
-      }
       try {
         setLoadingComments((prev) => ({ ...prev, [postId]: true }));
         const data = await fetchComments(token, postId);
@@ -843,32 +593,6 @@ export default function FeedSection({
 
     const replyTarget = replyingToByPost[postId] || null;
     const parentCommentId = replyTarget?._id || null;
-
-    if (token && token.startsWith('demo-')) {
-      const newComment = {
-        _id: 'comment-demo-' + Date.now(),
-        content,
-        parentComment: parentCommentId,
-        createdAt: new Date().toISOString(),
-        author: {
-          fullName: user?.fullName || 'Pharmacy Student',
-          level: user?.level || '400L',
-          verificationStatus: 'verified'
-        },
-        likesCount: 0,
-        isAuthor: true
-      };
-      setCommentsByPost((prev) => ({
-        ...prev,
-        [postId]: [...(prev[postId] || []), newComment]
-      }));
-      setPosts((prev) =>
-        prev.map((p) => (p._id === postId ? { ...p, repliesCount: (p.repliesCount || 0) + 1 } : p))
-      );
-      setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
-      setReplyingToByPost((prev) => ({ ...prev, [postId]: null }));
-      return;
-    }
 
     try {
       setSubmittingComment((prev) => ({ ...prev, [postId]: true }));
@@ -904,17 +628,6 @@ export default function FeedSection({
       setError('Comment cannot exceed 1000 characters.');
       return;
     }
-    if (token && token.startsWith('demo-')) {
-      setCommentsByPost((prev) => ({
-        ...prev,
-        [postId]: (prev[postId] || []).map((c) =>
-          c._id === commentId ? { ...c, content: trimmed, isEdited: true } : c
-        )
-      }));
-      setEditingComment(null);
-      setSuccessMsg('Comment updated.');
-      return;
-    }
     try {
       setSavingCommentEdit(true);
       setError(null);
@@ -943,20 +656,6 @@ export default function FeedSection({
   };
 
   const handleDeleteComment = async (postId, commentId) => {
-    if (token && token.startsWith('demo-')) {
-      setCommentsByPost((prev) => ({
-        ...prev,
-        [postId]: (prev[postId] || []).map((c) =>
-          c._id === commentId ? { ...c, isDeleted: true, content: '[This comment was deleted]' } : c
-        )
-      }));
-      setPosts((prev) =>
-        prev.map((p) =>
-          p._id === postId ? { ...p, repliesCount: Math.max(0, (p.repliesCount || 1) - 1) } : p
-        )
-      );
-      return;
-    }
     try {
       await deleteComment(token, postId, commentId);
       setCommentsByPost((prev) => ({

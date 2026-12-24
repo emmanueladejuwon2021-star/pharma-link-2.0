@@ -40,7 +40,7 @@ export default function PeerProfileModal({
       return;
     }
     setProfile(peer);
-    if (!token || token.startsWith('demo-')) return;
+    if (!token) return;
 
     let cancelled = false;
     setLoading(true);
@@ -91,18 +91,6 @@ export default function PeerProfileModal({
     if (isSelf || toggling || !peerId) return;
     if (!canFollow) {
       setError('Student verification is required to follow peers.');
-      return;
-    }
-    if (token?.startsWith('demo-')) {
-      const next = !display.isFollowing;
-      const nextFollowers = Math.max(0, followersCount + (next ? 1 : -1));
-      setProfile((prev) => ({
-        ...prev,
-        isFollowing: next,
-        followersCount: nextFollowers,
-        stats: { ...(prev?.stats || {}), followersCount: nextFollowers }
-      }));
-      if (onFollowChanged) onFollowChanged(peerId, next);
       return;
     }
     try {

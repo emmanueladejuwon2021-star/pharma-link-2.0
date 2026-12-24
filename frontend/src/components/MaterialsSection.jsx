@@ -93,52 +93,8 @@ function normalizeCourseCode(raw) {
   return raw.trim().toUpperCase().replace(/^([A-Z]{3})\s*(\d{3})$/, '$1 $2');
 }
 
-const DEMO_MATERIALS = [
-  {
-    _id: 'demo-mat-1',
-    title: 'Pharmacokinetics Compartment Modeling Notes',
-    description: 'One-compartment and two-compartment IV bolus equations and clearance calculations.',
-    courseCode: 'CPH 401',
-    department: 'CPH',
-    level: '400L',
-    semester: 'First Semester',
-    materialType: 'Lecture Note',
-    academicSession: '2024/2025',
-    sourceType: 'official',
-    sourceAttribution: 'Dr. A. O. Adeyemi',
-    isVerifiedOfficial: true,
-    fileUrl: 'https://example.com/cph401_notes.pdf',
-    fileName: 'cph401_notes.pdf',
-    downloadsCount: 18,
-    viewsCount: 54,
-    uploader: { _id: 'demo-peer-1', fullName: 'Babatunde Fashola', level: '400L', department: 'PCT' },
-    isUploader: false
-  },
-  {
-    _id: 'demo-mat-2',
-    title: 'Medicinal Chemistry SAR Summary Sheet',
-    description: 'Structure-activity relationships for adrenergic agonists and beta blockers.',
-    courseCode: 'PCH 301',
-    department: 'PCH',
-    level: '300L',
-    semester: 'Second Semester',
-    materialType: 'Summary Sheet',
-    academicSession: '2024/2025',
-    sourceType: 'unofficial',
-    sourceAttribution: '',
-    isVerifiedOfficial: false,
-    fileUrl: 'https://example.com/pch301_sar.pdf',
-    fileName: 'pch301_sar.pdf',
-    downloadsCount: 11,
-    viewsCount: 31,
-    uploader: { _id: 'demo-peer-2', fullName: 'Amina Bello', level: '400L', department: 'CPH' },
-    isUploader: false
-  }
-];
-
 export default function MaterialsSection({ user, token, onSelectUploader = null }) {
   const [materials, setMaterials] = useState([]);
-  const [demoMaterials, setDemoMaterials] = useState(DEMO_MATERIALS);
   const [counts, setCounts] = useState({ all: 0, official: 0, unofficial: 0 });
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -248,30 +204,6 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
       if (append) setLoadingMore(true);
       else setLoading(true);
       setError(null);
-
-      if (token && token.startsWith('demo-')) {
-        let list = [...demoMaterials];
-        if (activeSource !== 'all') list = list.filter((m) => getEffectiveSourceType(m) === activeSource);
-        if (activeLevel !== 'All Levels') list = list.filter((m) => m.level === activeLevel);
-        if (activeDept !== 'all') list = list.filter((m) => m.department === activeDept);
-        if (activeType !== 'all') list = list.filter((m) => m.materialType === activeType);
-        if (activeSemester !== 'all') list = list.filter((m) => m.semester === activeSemester);
-        if (activeSearch.trim()) {
-          const q = activeSearch.trim().toLowerCase();
-          list = list.filter(
-            (m) =>
-              m.title?.toLowerCase().includes(q) ||
-              m.courseCode?.toLowerCase().includes(q) ||
-              m.description?.toLowerCase().includes(q)
-          );
-        }
-        const off = demoMaterials.filter((m) => getEffectiveSourceType(m) === 'official').length;
-        setMaterials(list);
-        setCounts({ all: demoMaterials.length, official: off, unofficial: demoMaterials.length - off });
-        setPage(1);
-        setTotalPages(1);
-        return;
-      }
 
       const data = await fetchMaterials(token, {
         sourceType: activeSource !== 'all' ? activeSource : undefined,
@@ -504,7 +436,6 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
 
   const handleOpenDetails = async (material) => {
     setViewingMaterial(material);
-    if (token && token.startsWith('demo-')) return;
     try {
       setLoadingDetails(true);
       const data = await fetchMaterialById(token, material._id);
@@ -529,19 +460,6 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
 
   const handleDownload = async (materialId) => {
     const existing = materials.find((m) => m._id === materialId) || viewingMaterial;
-    if (token && token.startsWith('demo-')) {
-      setMaterials((prev) =>
-        prev.map((m) =>
-          m._id === materialId ? { ...m, downloadsCount: (m.downloadsCount || 0) + 1 } : m
-        )
-      );
-      if (existing?.fileUrl && isSafeOpenUrl(existing.fileUrl)) {
-        triggerBrowserDownload(existing.fileUrl, existing.fileName);
-      }
-      setSuccessMsg(`Download initiated: ${existing?.fileName || 'Material document'}`);
-      return;
-    }
-
     try {
       setDownloading((prev) => ({ ...prev, [materialId]: true }));
       setError(null);

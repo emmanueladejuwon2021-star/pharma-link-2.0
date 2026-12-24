@@ -163,16 +163,6 @@ export default function App() {
       return;
     }
 
-    if (token.startsWith('demo-')) {
-      const stored = localStorage.getItem('pharmalink_user');
-      if (stored) {
-        try {
-          setUser(JSON.parse(stored));
-        } catch (_) {}
-      }
-      return;
-    }
-
     fetch('/api/auth/me', {
       headers: { Authorization: `Bearer ${token}` }
     })
@@ -189,6 +179,7 @@ export default function App() {
       })
       .catch(() => {
         localStorage.removeItem('pharmalink_token');
+        localStorage.removeItem('pharmalink_user');
         setToken(null);
         setUser(null);
       });
@@ -303,7 +294,7 @@ export default function App() {
                 </span>
                 <span className="user-pill-name">
                   <strong className="user-badge-text">
-                    {(user.fullName || '').replace(/\s*\(Demo Student\)\s*/i, '')}
+                    {user.fullName || ''}
                   </strong>
                   <span className="user-pill-level">{user.level}</span>
                 </span>

@@ -22,7 +22,6 @@ import {
   fetchFollowers,
   fetchFollowing
 } from '../api/profile';
-import { FALLBACK_USERS } from '../data/mockFallbackData';
 
 const DEPARTMENTS = [
   { code: 'CPH', name: 'Clinical Pharmacy and Biopharmacy' },
@@ -33,37 +32,6 @@ const DEPARTMENTS = [
 ];
 
 const ELIGIBLE_LEVELS = ['200L', '300L', '400L', '500L'];
-
-const DEMO_PEERS = [
-  {
-    _id: 'demo-peer-1',
-    fullName: 'Babatunde Fashola',
-    matricNumber: '190805124',
-    level: '400L',
-    department: 'PCT',
-    bio: 'Pharmaceutics & formulation enthusiast.',
-    interests: ['Emulsions', 'Drug Delivery'],
-    stats: { postsCount: 5, materialsCount: 2, reputationPoints: 30, followersCount: 12, followingCount: 8 },
-    followersCount: 12,
-    followingCount: 8,
-    isFollowing: false,
-    verificationStatus: 'verified'
-  },
-  {
-    _id: 'demo-peer-2',
-    fullName: 'Amina Bello',
-    matricNumber: '190805125',
-    level: '400L',
-    department: 'CPH',
-    bio: 'Clinical pharmacokinetics & hospital pharmacy.',
-    interests: ['Clinical PK', 'Therapeutics'],
-    stats: { postsCount: 3, materialsCount: 1, reputationPoints: 18, followersCount: 9, followingCount: 6 },
-    followersCount: 9,
-    followingCount: 6,
-    isFollowing: false,
-    verificationStatus: 'verified'
-  }
-];
 
 export default function ProfileSection({ user, token, onProfileUpdated, onSelectPeer = null }) {
   const [activeTab, setActiveTab] = useState('me'); // 'me' | 'directory'
@@ -109,22 +77,10 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
   const currentMatric = profile?.matricNumber || user?.matricNumber;
 
   const loadProfile = async () => {
+    if (!token) return;
     try {
       setLoading(true);
       setError(null);
-      if (token?.startsWith('demo-') || !token) {
-        if (user) {
-          setProfile(user);
-          setFormData({
-            bio: user.bio || '',
-            department: user.department || '',
-            interests: user.interests ? user.interests.join(', ') : '',
-            linkedin: user.socialLinks?.linkedin || '',
-            twitter: user.socialLinks?.twitter || ''
-          });
-        }
-        return;
-      }
       const data = await getMyProfile(token);
       setProfile(data.user);
       setFormData({
@@ -132,7 +88,8 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
         department: data.user.department || '',
         interests: data.user.interests ? data.user.interests.join(', ') : '',
         linkedin: data.user.socialLinks?.linkedin || '',
-        twitter: data.user.socialLinks?.twitter || ''
+        twitter: data.user.socialLinks?.twitter || '',
+        github: data.user.socialLinks?.github || ''
       });
       if (onProfileUpdated) {
         onProfileUpdated(data.user);
@@ -149,28 +106,10 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
   };
 
   const loadDirectory = async () => {
+    if (!token) return;
     try {
       setDirLoading(true);
       setError(null);
-      if (token?.startsWith('demo-') || !token) {
-        let list = [...DEMO_PEERS];
-        if (dirLevel !== 'all') {
-          list = list.filter((s) => s.level === dirLevel);
-        }
-        if (dirDept !== 'all') {
-          list = list.filter((s) => s.department === dirDept);
-        }
-        if (debouncedDirSearch.trim()) {
-          const q = debouncedDirSearch.toLowerCase();
-          list = list.filter(
-            (s) =>
-              s.fullName?.toLowerCase().includes(q) ||
-              s.matricNumber?.toLowerCase().includes(q)
-          );
-        }
-        setDirectory(list);
-        return;
-      }
       const data = await listStudentDirectory(token, {
         level: dirLevel,
         department: dirDept,
@@ -178,22 +117,8 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
       });
       setDirectory(data.students || []);
     } catch (err) {
-      let list = [...FALLBACK_USERS];
-      if (dirLevel !== 'all') {
-        list = list.filter((s) => s.level === dirLevel);
-      }
-      if (dirDept !== 'all') {
-        list = list.filter((s) => s.department === dirDept);
-      }
-      if (debouncedDirSearch.trim()) {
-        const q = debouncedDirSearch.toLowerCase();
-        list = list.filter(
-          (s) =>
-            s.fullName?.toLowerCase().includes(q) ||
-            s.matricNumber?.toLowerCase().includes(q)
-        );
-      }
-      setDirectory(list);
+      setDirectory([]);
+      setError(err.message || 'Failed to load student directory.');
     } finally {
       setDirLoading(false);
     }
@@ -232,13 +157,9 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
   }, [activeTab, dirLevel, dirDept, debouncedDirSearch, token]);
 
   const openConnectionsModal = async (type) => {
-    if (!currentUserId) return;
+    if (!currentUserId || !token) return;
     setConnectionsModal(type);
     setConnectionsList([]);
-    if (token?.startsWith('demo-') || !token) {
-      setConnectionsList(DEMO_PEERS);
-      return;
-    }
     try {
       setConnectionsLoading(true);
       const data = type === 'followers'
@@ -262,27 +183,6 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
       const parsedInterests = formData.interests
         ? formData.interests.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
-
-      if (token?.startsWith('demo-') || !token) {
-        const updated = {
-          ...profile,
-          bio: formData.bio,
-          department: formData.department || null,
-          interests: parsedInterests,
-          socialLinks: {
-            linkedin: formData.linkedin,
-            twitter: formData.twitter,
-            github: formData.github
-          }
-        };
-        setProfile(updated);
-        setSuccessMsg('Your BD-Pharm student identity profile has been updated!');
-        setEditing(false);
-        if (onProfileUpdated) {
-          onProfileUpdated(updated);
-        }
-        return;
-      }
 
       const res = await updateMyProfile(token, {
         bio: formData.bio,
@@ -316,39 +216,6 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
     try {
       setTogglingFollow((prev) => ({ ...prev, [targetStudent._id]: true }));
       setError(null);
-
-      if (token?.startsWith('demo-') || !token) {
-        const newFollowingStatus = !targetStudent.isFollowing;
-        setDirectory((prev) =>
-          prev.map((s) => {
-            if (s._id === targetStudent._id) {
-              const currentFollowers = s.followersCount !== undefined
-                ? s.followersCount
-                : (s.stats?.followersCount || 0);
-              const currentFollowing = s.followingCount !== undefined
-                ? s.followingCount
-                : (s.stats?.followingCount || 0);
-
-              const delta = newFollowingStatus ? 1 : -1;
-              const updatedFollowers = Math.max(0, currentFollowers + delta);
-
-              return {
-                ...s,
-                isFollowing: newFollowingStatus,
-                followersCount: updatedFollowers,
-                followingCount: currentFollowing,
-                stats: {
-                  ...(s.stats || {}),
-                  followersCount: updatedFollowers,
-                  followingCount: currentFollowing
-                }
-              };
-            }
-            return s;
-          })
-        );
-        return;
-      }
 
       const res = await toggleFollowUser(token, targetStudent._id);
       const newFollowingStatus = res.isFollowing !== undefined ? res.isFollowing : !targetStudent.isFollowing;

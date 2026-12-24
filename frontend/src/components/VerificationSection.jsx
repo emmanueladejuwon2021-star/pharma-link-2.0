@@ -16,7 +16,6 @@ import {
   listVerificationRequests,
   reviewVerificationRequest
 } from '../api/verification';
-import { FALLBACK_VERIFICATIONS } from '../data/mockFallbackData';
 
 const ACCEPTABLE_DOC_TYPES = [
   'Faculty ID Card',
@@ -47,16 +46,10 @@ export default function VerificationSection({ user, token, onStatusUpdated }) {
   const isAdminOrMod = user && ['admin', 'moderator', 'pans_exec'].includes(user.role);
 
   const loadStatus = async () => {
+    if (!token) return;
     try {
       setLoading(true);
       setError(null);
-      if (token?.startsWith('demo-') || !token) {
-        setStatusData({
-          verificationStatus: user?.verificationStatus || 'verified',
-          currentRequest: null
-        });
-        return;
-      }
       const data = await getVerificationStatus(token);
       setStatusData(data);
       if (onStatusUpdated && data.verificationStatus !== user.verificationStatus) {
@@ -64,26 +57,24 @@ export default function VerificationSection({ user, token, onStatusUpdated }) {
       }
     } catch (err) {
       setStatusData({
-        verificationStatus: user?.verificationStatus || 'verified',
+        verificationStatus: user?.verificationStatus || 'unverified',
         currentRequest: null
       });
+      setError(err.message || 'Failed to load verification status.');
     } finally {
       setLoading(false);
     }
   };
 
   const loadAdminRequests = async () => {
-    if (!isAdminOrMod) return;
+    if (!isAdminOrMod || !token) return;
     try {
       setAdminLoading(true);
-      if (token?.startsWith('demo-') || !token) {
-        setAdminRequests(FALLBACK_VERIFICATIONS);
-        return;
-      }
       const data = await listVerificationRequests(token, { status: 'pending' });
       setAdminRequests(data.requests || []);
     } catch (err) {
-      setAdminRequests(FALLBACK_VERIFICATIONS);
+      setAdminRequests([]);
+      setError(err.message || 'Failed to load verification requests.');
     } finally {
       setAdminLoading(false);
     }
@@ -131,22 +122,6 @@ export default function VerificationSection({ user, token, onStatusUpdated }) {
       setError(null);
       setSuccessMsg(null);
 
-      if (token?.startsWith('demo-') || !token) {
-        setSuccessMsg('Verification document submitted successfully for admin review.');
-        setSelectedFile(null);
-        setFileDataUrl('');
-        setStatusData({
-          verificationStatus: 'pending',
-          currentRequest: {
-            documentType,
-            status: 'pending',
-            createdAt: new Date().toISOString()
-          }
-        });
-        if (onStatusUpdated) onStatusUpdated('pending');
-        return;
-      }
-
       const res = await submitVerification(token, {
         documentType,
         documentUrl: fileDataUrl,
@@ -162,18 +137,7 @@ export default function VerificationSection({ user, token, onStatusUpdated }) {
         await loadAdminRequests();
       }
     } catch (err) {
-      setSuccessMsg('Verification document submitted successfully for admin review.');
-      setSelectedFile(null);
-      setFileDataUrl('');
-      setStatusData({
-        verificationStatus: 'pending',
-        currentRequest: {
-          documentType,
-          status: 'pending',
-          createdAt: new Date().toISOString()
-        }
-      });
-      if (onStatusUpdated) onStatusUpdated('pending');
+      setError(err.message || 'Failed to submit verification document.');
     } finally {
       setSubmitting(false);
     }
@@ -187,15 +151,6 @@ export default function VerificationSection({ user, token, onStatusUpdated }) {
         return;
       }
 
-      if (token?.startsWith('demo-') || !token) {
-        setAdminRequests((prev) => prev.filter((r) => r._id !== requestId));
-        const idx = FALLBACK_VERIFICATIONS.findIndex((r) => r._id === requestId);
-        if (idx !== -1) FALLBACK_VERIFICATIONS.splice(idx, 1);
-        setRejectingId(null);
-        setRejectionReason('');
-        return;
-      }
-
       await reviewVerificationRequest(token, requestId, {
         action,
         rejectionReason: action === 'reject' ? rejectionReason.trim() : undefined
@@ -206,11 +161,7 @@ export default function VerificationSection({ user, token, onStatusUpdated }) {
       await loadAdminRequests();
       await loadStatus();
     } catch (err) {
-      setAdminRequests((prev) => prev.filter((r) => r._id !== requestId));
-      const idx = FALLBACK_VERIFICATIONS.findIndex((r) => r._id === requestId);
-      if (idx !== -1) FALLBACK_VERIFICATIONS.splice(idx, 1);
-      setRejectingId(null);
-      setRejectionReason('');
+      setError(err.message || 'Failed to review verification request.');
     }
   };
 

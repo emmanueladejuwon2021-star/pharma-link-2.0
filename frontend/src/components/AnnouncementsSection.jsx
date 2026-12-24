@@ -84,7 +84,7 @@ export default function AnnouncementsSection({ user, token }) {
     try {
       setLoading(true);
       setError('');
-      if (!token || token.startsWith('demo-')) {
+      if (!token) {
         setAnnouncements([]);
         return;
       }
