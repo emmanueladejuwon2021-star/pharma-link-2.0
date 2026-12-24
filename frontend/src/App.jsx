@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ShieldCheck,
@@ -24,6 +24,7 @@ import FeedSection from './components/FeedSection';
 import MaterialsSection from './components/MaterialsSection';
 import AnnouncementsSection from './components/AnnouncementsSection';
 import AdminConsole from './components/AdminConsole';
+import AdminAccessModal from './components/AdminAccessModal';
 import SearchModal from './components/SearchModal';
 import NotificationsModal from './components/NotificationsModal';
 import GamificationSection from './components/GamificationSection';
@@ -93,8 +94,17 @@ export default function App() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [isAdminAccessOpen, setIsAdminAccessOpen] = useState(false);
   const [selectedPeer, setSelectedPeer] = useState(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const adminTapCountRef = useRef(0);
+  const adminTapTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (adminTapTimerRef.current) {
+      clearTimeout(adminTapTimerRef.current);
+    }
+  }, []);
 
   const openPeerProfile = (peer) => {
     if (!peer) {
@@ -210,12 +220,50 @@ export default function App() {
 
   const isStaff = user && (user.role === 'admin' || user.role === 'moderator');
 
+  const handleSecretAdminTap = () => {
+    if (adminTapTimerRef.current) {
+      clearTimeout(adminTapTimerRef.current);
+    }
+    adminTapCountRef.current += 1;
+
+    if (adminTapCountRef.current >= 7) {
+      adminTapCountRef.current = 0;
+      if (isStaff) {
+        setActiveView('admin');
+      } else {
+        setIsAdminAccessOpen(true);
+      }
+      return;
+    }
+
+    adminTapTimerRef.current = setTimeout(() => {
+      adminTapCountRef.current = 0;
+      adminTapTimerRef.current = null;
+    }, 2500);
+  };
+
+  const handleAdminAuthSuccess = (newToken, newUser) => {
+    handleAuthSuccess(newToken, newUser);
+    setActiveView('admin');
+  };
+
   return (
     <div className="app-container" data-testid="pharmalink-app">
       {/* Header */}
       <header className="app-header">
         <div className="brand-section">
-          <div className="logo-badge">PANS</div>
+          <div
+            className="logo-badge"
+            onClick={handleSecretAdminTap}
+            data-testid="logo-badge"
+            style={{
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              touchAction: 'manipulation'
+            }}
+          >
+            PANS
+          </div>
           <div className="brand-title">
             BD-Pharm
             <span className="tagline">| UNILAG Pharmacy Network</span>
@@ -674,6 +722,13 @@ export default function App() {
         onClose={() => setIsSupportOpen(false)}
         token={token}
         currentUser={user}
+      />
+
+      {/* Secret multi-tap Admin Sign-In Modal */}
+      <AdminAccessModal
+        isOpen={isAdminAccessOpen}
+        onClose={() => setIsAdminAccessOpen(false)}
+        onAdminAuthSuccess={handleAdminAuthSuccess}
       />
 
       {/* Mobile Bottom Navigation Bar */}
