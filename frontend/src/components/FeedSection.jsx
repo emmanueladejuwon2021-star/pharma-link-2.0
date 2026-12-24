@@ -132,6 +132,7 @@ export default function FeedSection({
   onGoToVerification = null
 }) {
   const [posts, setPosts] = useState([]);
+  const [demoPosts, setDemoPosts] = useState(DEMO_FEED_POSTS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
@@ -262,7 +263,7 @@ export default function FeedSection({
       setError(null);
 
       if (token && token.startsWith('demo-')) {
-        let demoList = [...DEMO_FEED_POSTS];
+        let demoList = [...demoPosts];
         if (selectedPostId) {
           demoList = demoList.filter((p) => p._id === selectedPostId);
         } else {
@@ -481,6 +482,7 @@ export default function FeedSection({
         },
         isAuthor: true
       };
+      setDemoPosts((prev) => [newPost, ...prev]);
       setPosts((prev) => [newPost, ...prev]);
       setSuccessMsg('Your post has been published to the BD-Pharm network!');
       setPostForm({
@@ -541,6 +543,7 @@ export default function FeedSection({
 
   const handleDeletePost = async (postId) => {
     if (token && token.startsWith('demo-')) {
+      setDemoPosts((prev) => prev.filter((p) => p._id !== postId));
       setPosts((prev) => prev.filter((p) => p._id !== postId));
       setSuccessMsg('Post deleted successfully.');
       return;
@@ -723,6 +726,7 @@ export default function FeedSection({
   const handleToggleBookmark = async (postId) => {
     if (bookmarkingPosts[postId]) return;
     if (token && token.startsWith('demo-')) {
+      setDemoPosts((prev) => prev.map((p) => (p._id === postId ? { ...p, hasBookmarked: !p.hasBookmarked } : p)));
       setPosts((prev) => {
         if (activeView === 'bookmarks') return prev.filter((p) => p._id !== postId);
         return prev.map((p) => (p._id === postId ? { ...p, hasBookmarked: !p.hasBookmarked } : p));
