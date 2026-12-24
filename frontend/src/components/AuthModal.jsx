@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { UserPlus, LogIn, AlertCircle, Sparkles } from 'lucide-react';
+import { UserPlus, LogIn, AlertCircle, Sparkles, Eye, EyeOff } from 'lucide-react';
+import { parseJsonResponse } from '../api/http';
 
 export default function AuthModal({ onAuthSuccess }) {
   const [mode, setMode] = useState('login'); // 'login' or 'register'
@@ -9,8 +10,11 @@ export default function AuthModal({ onAuthSuccess }) {
     matricNumber: '',
     level: '200L',
     identifier: '',
-    password: ''
+    password: '',
+    confirmPassword: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -21,38 +25,74 @@ export default function AuthModal({ onAuthSuccess }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
 
-    try {
-      if (mode === 'register') {
+    if (mode === 'register') {
+      const fullName = formData.fullName.trim();
+      const email = formData.email.trim();
+      const matricNumber = formData.matricNumber.trim();
+      if (fullName.length < 2) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (!/^[a-zA-Z0-9._%+-]+@(live\.)?unilag\.edu\.ng$/i.test(email)) {
+        setError('Please use a valid UNILAG email (@live.unilag.edu.ng or @unilag.edu.ng).');
+        return;
+      }
+      if (!/^\d{9}$/.test(matricNumber)) {
+        setError('Matric number must be exactly 9 digits.');
+        return;
+      }
+      if (formData.password.length < 8) {
+        setError('Password must be at least 8 characters long.');
+        return;
+      }
+      if (formData.password !== formData.confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+
+      setLoading(true);
+      try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            fullName: formData.fullName,
-            email: formData.email,
-            matricNumber: formData.matricNumber,
+            fullName,
+            email,
+            matricNumber,
             level: formData.level,
             password: formData.password
           })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || 'Registration failed');
+        const data = await parseJsonResponse(res, 'Registration failed');
         onAuthSuccess(data.token, data.user);
-      } else {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: formData.identifier,
-            password: formData.password
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || 'Login failed');
-        onAuthSuccess(data.token, data.user);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
       }
+      return;
+    }
+
+    const identifier = formData.identifier.trim();
+    if (!identifier) {
+      setError('Please enter your UNILAG email or matric number.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier,
+          password: formData.password
+        })
+      });
+      const data = await parseJsonResponse(res, 'Login failed');
+      onAuthSuccess(data.token, data.user);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -75,7 +115,11 @@ export default function AuthModal({ onAuthSuccess }) {
         <button
           type="button"
           className={`auth-tab-btn ${mode === 'login' ? 'active' : ''}`}
-          onClick={() => { setMode('login'); setError(null); }}
+          onClick={() => {
+            setMode('login');
+            setError(null);
+            setFormData((prev) => ({ ...prev, password: '', confirmPassword: '' }));
+          }}
           data-testid="tab-login"
         >
           <LogIn size={15} /> Sign In
@@ -83,7 +127,11 @@ export default function AuthModal({ onAuthSuccess }) {
         <button
           type="button"
           className={`auth-tab-btn ${mode === 'register' ? 'active' : ''}`}
-          onClick={() => { setMode('register'); setError(null); }}
+          onClick={() => {
+            setMode('register');
+            setError(null);
+            setFormData((prev) => ({ ...prev, password: '', confirmPassword: '' }));
+          }}
           data-testid="tab-register"
         >
           <UserPlus size={15} /> Register
@@ -159,16 +207,54 @@ export default function AuthModal({ onAuthSuccess }) {
 
             <div className="form-group">
               <label htmlFor="reg-password">Password (min 8 chars)</label>
-              <input
-                id="reg-password"
-                name="password"
-                type="password"
-                placeholder="••••••••"
-                minLength={8}
-                value={formData.password}
-                onChange={handleChange}
-                required
-              />
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="reg-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••"
+                  minLength={8}
+                  value={formData.password}
+                  onChange={handleChange}
+                  style={{ width: '100%', paddingRight: '36px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  data-testid="toggle-reg-password"
+                  style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px' }}
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="confirmPassword">Confirm Password</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  placeholder="••••••••"
+                  minLength={8}
+                  value={formData.confirmPassword}
+                  onChange={handleChange}
+                  style={{ width: '100%', paddingRight: '36px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  data-testid="toggle-confirm-password"
+                  style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px' }}
+                >
+                  {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </div>
           </>
         ) : (
@@ -188,15 +274,27 @@ export default function AuthModal({ onAuthSuccess }) {
 
             <div className="form-group">
               <label htmlFor="login-password">Password</label>
-              <input
-                id="login-password"
-                name="password"
-                type="password"
-                placeholder="••••••••"
-                value={formData.password}
-                onChange={handleChange}
-                required
-              />
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••"
+                  value={formData.password}
+                  onChange={handleChange}
+                  style={{ width: '100%', paddingRight: '36px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  data-testid="toggle-login-password"
+                  style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px' }}
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </div>
           </>
         )}
