@@ -13,8 +13,10 @@ import {
   FileText,
   ShieldCheck,
   Users,
-  ExternalLink
+  ExternalLink,
+  Flag
 } from 'lucide-react';
+import ReportModal from './ReportModal';
 import {
   fetchMaterials,
   fetchMaterialById,
@@ -86,8 +88,57 @@ function triggerBrowserDownload(url, fileName) {
   document.body.removeChild(link);
 }
 
-export default function MaterialsSection({ user, token }) {
+function normalizeCourseCode(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase().replace(/^([A-Z]{3})\s*(\d{3})$/, '$1 $2');
+}
+
+const DEMO_MATERIALS = [
+  {
+    _id: 'demo-mat-1',
+    title: 'Pharmacokinetics Compartment Modeling Notes',
+    description: 'One-compartment and two-compartment IV bolus equations and clearance calculations.',
+    courseCode: 'CPH 401',
+    department: 'CPH',
+    level: '400L',
+    semester: 'First Semester',
+    materialType: 'Lecture Note',
+    academicSession: '2024/2025',
+    sourceType: 'official',
+    sourceAttribution: 'Dr. A. O. Adeyemi',
+    isVerifiedOfficial: true,
+    fileUrl: 'https://example.com/cph401_notes.pdf',
+    fileName: 'cph401_notes.pdf',
+    downloadsCount: 18,
+    viewsCount: 54,
+    uploader: { _id: 'demo-peer-1', fullName: 'Babatunde Fashola', level: '400L', department: 'PCT' },
+    isUploader: false
+  },
+  {
+    _id: 'demo-mat-2',
+    title: 'Medicinal Chemistry SAR Summary Sheet',
+    description: 'Structure-activity relationships for adrenergic agonists and beta blockers.',
+    courseCode: 'PCH 301',
+    department: 'PCH',
+    level: '300L',
+    semester: 'Second Semester',
+    materialType: 'Summary Sheet',
+    academicSession: '2024/2025',
+    sourceType: 'unofficial',
+    sourceAttribution: '',
+    isVerifiedOfficial: false,
+    fileUrl: 'https://example.com/pch301_sar.pdf',
+    fileName: 'pch301_sar.pdf',
+    downloadsCount: 11,
+    viewsCount: 31,
+    uploader: { _id: 'demo-peer-2', fullName: 'Amina Bello', level: '400L', department: 'CPH' },
+    isUploader: false
+  }
+];
+
+export default function MaterialsSection({ user, token, onSelectUploader = null }) {
   const [materials, setMaterials] = useState([]);
+  const [demoMaterials, setDemoMaterials] = useState(DEMO_MATERIALS);
   const [counts, setCounts] = useState({ all: 0, official: 0, unofficial: 0 });
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -109,7 +160,9 @@ export default function MaterialsSection({ user, token }) {
   const [selectedType, setSelectedType] = useState('all');
   const [selectedSemester, setSelectedSemester] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedSort, setSelectedSort] = useState('latest');
+  const [reportingMaterialId, setReportingMaterialId] = useState(null);
 
   // Upload modal state
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -188,7 +241,7 @@ export default function MaterialsSection({ user, token }) {
     const activeDept = overrides.department ?? selectedDept;
     const activeType = overrides.materialType ?? selectedType;
     const activeSemester = overrides.semester ?? selectedSemester;
-    const activeSearch = overrides.search !== undefined ? overrides.search : searchQuery;
+    const activeSearch = overrides.search !== undefined ? overrides.search : debouncedSearchQuery;
     const activeSort = overrides.sort ?? selectedSort;
 
     try {
@@ -197,8 +250,24 @@ export default function MaterialsSection({ user, token }) {
       setError(null);
 
       if (token && token.startsWith('demo-')) {
-        setMaterials([]);
-        setCounts({ all: 0, official: 0, unofficial: 0 });
+        let list = [...demoMaterials];
+        if (activeSource !== 'all') list = list.filter((m) => getEffectiveSourceType(m) === activeSource);
+        if (activeLevel !== 'All Levels') list = list.filter((m) => m.level === activeLevel);
+        if (activeDept !== 'all') list = list.filter((m) => m.department === activeDept);
+        if (activeType !== 'all') list = list.filter((m) => m.materialType === activeType);
+        if (activeSemester !== 'all') list = list.filter((m) => m.semester === activeSemester);
+        if (activeSearch.trim()) {
+          const q = activeSearch.trim().toLowerCase();
+          list = list.filter(
+            (m) =>
+              m.title?.toLowerCase().includes(q) ||
+              m.courseCode?.toLowerCase().includes(q) ||
+              m.description?.toLowerCase().includes(q)
+          );
+        }
+        const off = demoMaterials.filter((m) => getEffectiveSourceType(m) === 'official').length;
+        setMaterials(list);
+        setCounts({ all: demoMaterials.length, official: off, unofficial: demoMaterials.length - off });
         setPage(1);
         setTotalPages(1);
         return;
@@ -254,10 +323,15 @@ export default function MaterialsSection({ user, token }) {
   };
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
     if (token) {
       loadMaterials({ page: 1, append: false });
     }
-  }, [token, sourceFilter, selectedLevel, selectedDept, selectedType, selectedSemester, searchQuery, selectedSort]);
+  }, [token, sourceFilter, selectedLevel, selectedDept, selectedType, selectedSemester, debouncedSearchQuery, selectedSort]);
 
   const { officialMaterials, unofficialMaterials } = useMemo(() => {
     const official = [];
@@ -327,7 +401,7 @@ export default function MaterialsSection({ user, token }) {
     setError(null);
 
     const trimmedTitle = formData.title.trim();
-    const trimmedCourse = formData.courseCode.trim().toUpperCase();
+    const trimmedCourse = normalizeCourseCode(formData.courseCode);
     const trimmedUrl = formData.fileUrl.trim();
     const trimmedFileName = formData.fileName.trim();
 
@@ -542,7 +616,7 @@ export default function MaterialsSection({ user, token }) {
       setSavingEdit(true);
       const res = await updateMaterial(token, editingMaterial._id, {
         title: trimmedTitle,
-        courseCode: editForm.courseCode.trim().toUpperCase(),
+        courseCode: normalizeCourseCode(editForm.courseCode),
         department: editForm.department,
         level: editForm.level,
         semester: editForm.semester,
@@ -773,7 +847,19 @@ export default function MaterialsSection({ user, token }) {
               }}
             >
               <span>
-                Uploaded by <strong>{material.uploader?.fullName || 'Pharmacy Student'}</strong> ({material.uploader?.level || material.level})
+                Uploaded by{' '}
+                {onSelectUploader && material.uploader ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectUploader(material.uploader)}
+                    style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--text-main)', cursor: 'pointer', textDecoration: 'underline' }}
+                  >
+                    {material.uploader.fullName || 'Pharmacy Student'}
+                  </button>
+                ) : (
+                  <strong>{material.uploader?.fullName || 'Pharmacy Student'}</strong>
+                )}{' '}
+                ({material.uploader?.level || material.level})
               </span>
               <span data-testid={`material-downloads-${material._id}`}>
                 <Download size={12} style={{ verticalAlign: 'middle', marginRight: '3px' }} />
@@ -845,6 +931,20 @@ export default function MaterialsSection({ user, token }) {
                 >
                   <Edit2 size={12} />
                   Edit
+                </button>
+              )}
+
+              {!isUploaderOrAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setReportingMaterialId(material._id)}
+                  className="btn-secondary"
+                  style={{ padding: '4px 8px', fontSize: '11px' }}
+                  data-testid={`report-material-btn-${material._id}`}
+                  title="Report material"
+                >
+                  <Flag size={12} />
+                  Report
                 </button>
               )}
 
@@ -1937,6 +2037,16 @@ export default function MaterialsSection({ user, token }) {
             </form>
           </div>
         </div>
+      )}
+      {reportingMaterialId && (
+        <ReportModal
+          isOpen={Boolean(reportingMaterialId)}
+          onClose={() => setReportingMaterialId(null)}
+          contentType="material"
+          contentId={reportingMaterialId}
+          token={token}
+          user={user}
+        />
       )}
     </div>
   );

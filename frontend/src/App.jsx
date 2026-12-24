@@ -538,7 +538,7 @@ export default function App() {
                     </button>
                   </div>
                   {vaultTab === 'materials' ? (
-                    <MaterialsSection user={user} token={token} />
+                    <MaterialsSection user={user} token={token} onSelectUploader={openPeerProfile} />
                   ) : (
                     <AcademicSection user={user} token={token} />
                   )}
