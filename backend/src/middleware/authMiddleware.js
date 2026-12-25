@@ -38,6 +38,11 @@ async function requireAuth(req, res, next) {
     }
 
     req.user = user;
+    // Throttled presence heartbeat (max once per 60s per user)
+    const lastMs = user.lastActiveAt ? new Date(user.lastActiveAt).getTime() : 0;
+    if (Date.now() - lastMs > 60 * 1000) {
+      User.findByIdAndUpdate(user._id, { $set: { lastActiveAt: new Date() } }).catch(() => {});
+    }
     next();
   } catch (error) {
     next(error);

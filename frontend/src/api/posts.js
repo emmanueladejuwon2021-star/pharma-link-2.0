@@ -50,12 +50,23 @@ export async function updatePost(token, id, updateData) {
   return parseJsonResponse(res, 'Failed to update post');
 }
 
-export async function deletePost(token, id) {
-  const res = await fetch(`${API_BASE}/posts/${id}`, {
-    method: 'DELETE',
+export async function deletePost(token, id, moderation = null) {
+  const headers = { Authorization: `Bearer ${token}` };
+  const opts = { method: 'DELETE', headers };
+  if (moderation && (moderation.reason || moderation.note)) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(moderation);
+  }
+  const res = await fetch(`${API_BASE}/posts/${id}`, opts);
+  return parseJsonResponse(res, 'Failed to delete post');
+}
+
+export async function recordPostView(token, id) {
+  const res = await fetch(`${API_BASE}/posts/${id}/view`, {
+    method: 'POST',
     headers: { Authorization: `Bearer ${token}` }
   });
-  return parseJsonResponse(res, 'Failed to delete post');
+  return parseJsonResponse(res, 'Failed to record view');
 }
 
 export async function togglePinPost(token, id) {

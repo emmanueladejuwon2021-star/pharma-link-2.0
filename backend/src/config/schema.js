@@ -24,7 +24,10 @@ const TABLES = [
   'feedback',
   'support_tickets',
   'audit_logs',
-  'admin_invites'
+  'admin_invites',
+  'post_views',
+  'conversations',
+  'messages'
 ];
 
 async function dropLegacyIncompatibleTables(db) {

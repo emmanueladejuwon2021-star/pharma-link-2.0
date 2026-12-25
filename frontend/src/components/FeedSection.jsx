@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   MessageSquare,
   Send,
@@ -20,15 +20,20 @@ import {
   Link2,
   RefreshCw,
   ArrowLeft,
-  CornerDownRight
+  CornerDownRight,
+  Image as ImageIcon,
+  Film
 } from 'lucide-react';
 import ReportModal from './ReportModal';
+import DeletePostModal from './DeletePostModal';
+import { processPostMediaFile } from '../utils/mediaUpload';
 import {
   fetchFeed,
   fetchPostById,
   createPost,
   updatePost,
   deletePost,
+  recordPostView,
   togglePinPost,
   fetchComments,
   createComment,
@@ -99,6 +104,13 @@ export default function FeedSection({
     tags: '',
     isPinned: false
   });
+
+  const [postMedia, setPostMedia] = useState([]);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [adminDeleteTarget, setAdminDeleteTarget] = useState(null);
+  const [adminDeleting, setAdminDeleting] = useState(false);
+  const mediaInputRef = useRef(null);
+  const viewedPostIdsRef = useRef(new Set());
 
   // Edit post state (full metadata)
   const [editingPost, setEditingPost] = useState(null);
@@ -363,6 +375,7 @@ export default function FeedSection({
         department: postForm.department || null,
         courseCode: postForm.courseCode || null,
         tags: parsedTags,
+        media: postMedia,
         isPinned: postForm.isPinned
       });
 
@@ -377,6 +390,7 @@ export default function FeedSection({
         tags: '',
         isPinned: false
       });
+      setPostMedia([]);
       setCreatorOpen(false);
 
       // Show newly created post on For You (keep pinned posts at top)
@@ -392,6 +406,46 @@ export default function FeedSection({
     }
   };
 
+  const handlePickPostMedia = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setError(null);
+    setUploadingMedia(true);
+    try {
+      const remaining = Math.max(0, 4 - postMedia.length);
+      if (remaining === 0) {
+        setError('You can attach up to 4 photos or videos per post.');
+        return;
+      }
+      const processed = [];
+      for (const file of files.slice(0, remaining)) {
+        processed.push(await processPostMediaFile(file));
+      }
+      setPostMedia((prev) => [...prev, ...processed].slice(0, 4));
+    } catch (err) {
+      setError(err.message || 'Could not attach media file.');
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const trackHonestPostView = (postId) => {
+    if (!token || !postId || viewedPostIdsRef.current.has(postId)) return;
+    viewedPostIdsRef.current.add(postId);
+    recordPostView(token, postId)
+      .then((res) => {
+        if (typeof res?.viewsCount === 'number') {
+          setPosts((prev) =>
+            prev.map((p) => (p._id === postId ? { ...p, viewsCount: res.viewsCount } : p))
+          );
+        }
+      })
+      .catch(() => {
+        viewedPostIdsRef.current.delete(postId);
+      });
+  };
+
   const handleDeletePost = async (postId) => {
     try {
       await deletePost(token, postId);
@@ -399,6 +453,21 @@ export default function FeedSection({
       setSuccessMsg('Post deleted successfully.');
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const handleConfirmAdminDelete = async ({ reason, note }) => {
+    if (!adminDeleteTarget) return;
+    setAdminDeleting(true);
+    try {
+      await deletePost(token, adminDeleteTarget._id, { reason, note });
+      setPosts((prev) => prev.filter((p) => p._id !== adminDeleteTarget._id));
+      setAdminDeleteTarget(null);
+      setSuccessMsg('Post removed and author notified.');
+    } catch (err) {
+      setError(err.message || 'Failed to remove post.');
+    } finally {
+      setAdminDeleting(false);
     }
   };
 
@@ -897,14 +966,68 @@ export default function FeedSection({
               }}
               data-testid="quick-composer-textarea"
             />
+            {postMedia.length > 0 && (
+              <div className="x-post-media-grid" style={{ margin: '6px 0 8px' }}>
+                {postMedia.map((m, idx) => (
+                  <div key={idx} style={{ position: 'relative' }}>
+                    {m.type === 'video' ? (
+                      <video src={m.url} controls playsInline preload="metadata" className="x-post-media-item" />
+                    ) : (
+                      <img src={m.url} alt={m.name || 'Attachment preview'} className="x-post-media-item" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPostMedia((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove media"
+                      style={{
+                        position: 'absolute',
+                        top: '6px',
+                        right: '6px',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: 'rgba(0,0,0,0.68)',
+                        color: '#fff',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '8px', marginTop: '4px', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setCreatorOpen(true)}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', padding: '4px 2px', whiteSpace: 'nowrap' }}
-              >
-                + Add title, course or tags
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => mediaInputRef.current?.click()}
+                  disabled={uploadingMedia || postMedia.length >= 4}
+                  data-testid="attach-post-media-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'none', border: 'none', color: 'var(--primary)', fontSize: '12px', fontWeight: 600, cursor: 'pointer', padding: '4px 2px', whiteSpace: 'nowrap' }}
+                >
+                  <ImageIcon size={14} /> <Film size={14} /> {uploadingMedia ? 'Adding...' : 'Photo / Video'}
+                </button>
+                <input
+                  ref={mediaInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                  multiple
+                  onChange={handlePickPostMedia}
+                  style={{ display: 'none' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setCreatorOpen(true)}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', padding: '4px 2px', whiteSpace: 'nowrap' }}
+                >
+                  + Add title, course or tags
+                </button>
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 {postForm.content.length > 0 && (
                   <span style={{ fontSize: '11px', color: postForm.content.trim().length < 3 ? 'var(--danger)' : 'var(--text-muted)' }}>
@@ -913,7 +1036,7 @@ export default function FeedSection({
                 )}
                 <button
                   type="submit"
-                  disabled={publishing || postForm.content.trim().length < 3}
+                  disabled={publishing || uploadingMedia || postForm.content.trim().length < 3}
                   className="btn-primary"
                   style={{ borderRadius: '8px', padding: '6px 14px', fontSize: '12.5px' }}
                   data-testid="quick-composer-submit"
@@ -1510,8 +1633,15 @@ export default function FeedSection({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmDeletePostId(post._id)}
-                          title="Delete post"
+                          onClick={() => {
+                            const isStaff = Boolean(user?.isSuperAdmin || ['admin', 'moderator'].includes(user?.role));
+                            if (isStaff && !post.isAuthor) {
+                              setAdminDeleteTarget(post);
+                            } else {
+                              setConfirmDeletePostId(post._id);
+                            }
+                          }}
+                          title={!post.isAuthor ? 'Remove student post & notify author' : 'Delete post'}
                           style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: '2px' }}
                           data-testid={`delete-post-${post._id}`}
                         >
@@ -1530,10 +1660,51 @@ export default function FeedSection({
                 </h3>
               ) : null}
 
-              {/* Post Content (with clickable inline #hashtags) */}
-              <div style={{ fontSize: '13px', lineHeight: 1.5, color: 'var(--text-main)', marginBottom: '10px', whiteSpace: 'pre-wrap' }}>
+              {/* Post Content (clickable like Twitter/X to open thread & record honest view) */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  trackHonestPostView(post._id);
+                  if (!expandedComments[post._id]) handleToggleComments(post._id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    trackHonestPostView(post._id);
+                    if (!expandedComments[post._id]) handleToggleComments(post._id);
+                  }
+                }}
+                style={{ fontSize: '13.5px', lineHeight: 1.5, color: 'var(--text-main)', marginBottom: '10px', whiteSpace: 'pre-wrap', cursor: 'pointer' }}
+              >
                 {renderContentWithHashtags(post.content)}
               </div>
+
+              {/* Inline Photo & Video Media */}
+              {Array.isArray(post.media) && post.media.length > 0 && (
+                <div className="x-post-media-grid" style={{ marginBottom: '10px' }}>
+                  {post.media.slice(0, 4).map((m, idx) =>
+                    m.type === 'video' ? (
+                      <video
+                        key={idx}
+                        src={m.url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="x-post-media-item"
+                        onPlay={() => trackHonestPostView(post._id)}
+                      />
+                    ) : (
+                      <img
+                        key={idx}
+                        src={m.url}
+                        alt={m.name || 'Post attachment'}
+                        className="x-post-media-item"
+                        onClick={() => trackHonestPostView(post._id)}
+                      />
+                    )
+                  )}
+                </div>
+              )}
 
               {/* Hashtags */}
               {post.tags && post.tags.length > 0 && (
@@ -2151,6 +2322,14 @@ export default function FeedSection({
           </div>
         </div>
       )}
+
+      <DeletePostModal
+        isOpen={Boolean(adminDeleteTarget)}
+        postTitle={adminDeleteTarget?.title || adminDeleteTarget?.content || ''}
+        deleting={adminDeleting}
+        onClose={() => setAdminDeleteTarget(null)}
+        onConfirm={handleConfirmAdminDelete}
+      />
     </div>
   );
 }

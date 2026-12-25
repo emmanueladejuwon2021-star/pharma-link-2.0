@@ -1,276 +1,359 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   CheckCircle2,
   UserPlus,
   UserCheck,
-  Award,
+  MessageCircle,
+  Mail,
+  Hash,
+  Calendar,
+  Eye,
+  Heart,
   MessageSquare,
-  BookOpen,
-  Users,
+  ExternalLink,
   Loader2,
-  AlertCircle
+  Lock
 } from 'lucide-react';
-import { getUserProfile, toggleFollowUser } from '../api/profile';
+import { getUserProfile, toggleFollowUser, fetchUserPosts } from '../api/profile';
+
+function formatJoinDate(val) {
+  if (!val) return '';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+function formatLastSeen(val, isOnline) {
+  if (isOnline) return 'Online now';
+  if (!val) return '';
+  const ms = new Date(val).getTime();
+  if (Number.isNaN(ms)) return '';
+  const mins = Math.max(1, Math.floor((Date.now() - ms) / 60000));
+  if (mins < 60) return `Active ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Active ${hrs}h ago`;
+  return `Active ${Math.floor(hrs / 24)}d ago`;
+}
 
 export default function PeerProfileModal({
-  isOpen,
-  onClose,
   peer,
   currentUser,
   token,
-  onFollowChanged = null
+  onClose,
+  onOpenChat,
+  onOpenPost
 }) {
+  const peerId = peer?._id || peer?.id;
   const [profile, setProfile] = useState(peer || null);
-  const [loading, setLoading] = useState(false);
-  const [toggling, setToggling] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'media'
+  const [posts, setPosts] = useState([]);
+  const [loadingPosts, setLoadingPosts] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const peerId = peer?._id || peer?.id;
-  const isSelf = Boolean(currentUser?._id && peerId && String(currentUser._id) === String(peerId));
-  const canFollow = Boolean(
-    currentUser?.verificationStatus === 'verified' ||
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'moderator'
-  );
-
   useEffect(() => {
-    if (!isOpen || !peerId) {
-      setError('');
-      return;
-    }
+    if (!peerId) return;
     setProfile(peer);
-    if (!token) return;
-
-    let cancelled = false;
-    setLoading(true);
+    setActiveTab('posts');
     setError('');
+    setLoadingProfile(true);
     getUserProfile(token, peerId)
       .then((data) => {
-        if (!cancelled && data?.profile) {
-          setProfile(data.profile);
-        }
+        if (data?.profile) setProfile(data.profile);
       })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err.message || 'Unable to load full student profile.');
-        }
+      .catch(() => {
+        // Keep passed peer preview if request fails
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, peerId, token]);
+      .finally(() => setLoadingProfile(false));
+  }, [peerId, token]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
+    if (!peerId || !token) return;
+    setLoadingPosts(true);
+    fetchUserPosts(token, peerId, { mediaOnly: activeTab === 'media', limit: 20 })
+      .then((data) => {
+        setPosts(data.posts || []);
+      })
+      .catch((err) => {
+        setError(err.message || 'Could not load posts.');
+      })
+      .finally(() => setLoadingPosts(false));
+  }, [peerId, activeTab, token]);
+
+  useEffect(() => {
+    const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
-  if (!isOpen || !peer) return null;
+  if (!peer) return null;
 
-  const display = profile || peer;
-  const followersCount = display.followersCount !== undefined
-    ? display.followersCount
-    : (display.stats?.followersCount || 0);
-  const followingCount = display.followingCount !== undefined
-    ? display.followingCount
-    : (display.stats?.followingCount || 0);
-  const postsCount = display.stats?.postsCount || 0;
-  const materialsCount = display.stats?.materialsCount || 0;
-  const reputationPoints = display.stats?.reputationPoints ?? 10;
+  const isMe = currentUser?._id && String(currentUser._id) === String(peerId);
+  const displayName = profile?.fullName || 'Pharmacy Student';
+  const initials = displayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p.charAt(0).toUpperCase())
+    .join('') || 'S';
 
-  const handleToggleFollow = async () => {
-    if (isSelf || toggling || !peerId) return;
-    if (!canFollow) {
-      setError('Student verification is required to follow peers.');
-      return;
-    }
+  const handleFollowToggle = async () => {
+    if (followBusy || isMe || !peerId) return;
+    setFollowBusy(true);
     try {
-      setToggling(true);
-      setError('');
-      const res = await toggleFollowUser(token, peerId);
-      const next = Boolean(res.isFollowing);
-      const nextFollowers = Math.max(0, followersCount + (next ? 1 : -1));
+      const data = await toggleFollowUser(token, peerId);
       setProfile((prev) => ({
         ...prev,
-        isFollowing: next,
-        followersCount: nextFollowers,
-        stats: { ...(prev?.stats || {}), followersCount: nextFollowers }
+        isFollowing: Boolean(data.following ?? data.isFollowing ?? !prev?.isFollowing),
+        followersCount: data.followersCount ?? prev?.followersCount ?? 0
       }));
-      if (onFollowChanged) onFollowChanged(peerId, next);
     } catch (err) {
-      setError(err.message || 'Failed to update follow status.');
+      setError(err.message || 'Could not update follow status.');
     } finally {
-      setToggling(false);
+      setFollowBusy(false);
     }
   };
 
-  const initials = (display.fullName || 'UN')
-    .split(' ')
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const socialLinks = profile?.socialLinks || {};
+  const hasSocials = Boolean(socialLinks.twitter || socialLinks.linkedin || socialLinks.github);
+  const dmBlocked = profile?.allowDMs === 'nobody';
+  const presenceLabel = formatLastSeen(profile?.lastActiveAt, profile?.isOnline);
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${displayName} profile`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      data-testid="peer-profile-modal-backdrop"
     >
-      <div className="modal-container" style={{ maxWidth: '440px' }} data-testid="peer-profile-modal">
-        <div className="modal-header">
-          <div className="modal-title">
-            <Users size={16} color="var(--primary)" />
-            <span>Student Profile</span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-icon-close"
-            aria-label="Close student profile"
-            data-testid="close-peer-profile-btn"
-          >
-            <X size={16} />
+      <div className="modal-content x-profile-modal" data-testid="peer-profile-modal">
+        {/* Banner Header */}
+        <div className="x-profile-banner">
+          <button type="button" className="x-profile-close-btn" onClick={onClose} aria-label="Close profile">
+            <X size={18} />
           </button>
         </div>
 
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {error && (
-            <div className="alert-box error" style={{ fontSize: '12px', margin: 0 }} data-testid="peer-profile-error">
-              <AlertCircle size={14} style={{ flexShrink: 0 }} />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '50%',
-                  background: 'var(--primary)',
-                  color: '#fff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 700,
-                  fontSize: '15px',
-                  flexShrink: 0
-                }}
-              >
-                {initials}
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: '14px', color: 'var(--text-main)' }} data-testid="peer-profile-name">
-                    {display.fullName || 'Pharmacy Student'}
-                  </strong>
-                  {display.verificationStatus === 'verified' && (
-                    <CheckCircle2 size={13} color="var(--success)" />
-                  )}
-                </div>
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {display.level || 'Pharmacy'}
-                  {display.department ? ` • ${display.department}` : ''}
-                </div>
-              </div>
+        <div className="x-profile-body">
+          {/* Avatar + Action Buttons */}
+          <div className="x-profile-avatar-row">
+            <div className="x-profile-avatar-wrap">
+              {profile?.avatar ? (
+                <img src={profile.avatar} alt={displayName} className="x-profile-avatar-img" />
+              ) : (
+                <div className="x-profile-avatar-fallback">{initials}</div>
+              )}
+              {profile?.isOnline && <span className="x-online-dot" title="Online now" />}
             </div>
 
-            {!isSelf && (
-              <button
-                type="button"
-                onClick={handleToggleFollow}
-                disabled={toggling || loading}
-                className={display.isFollowing ? 'btn-primary' : 'btn-secondary'}
-                style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                data-testid={`peer-follow-btn-${peerId}`}
-              >
-                {toggling ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : display.isFollowing ? (
-                  <UserCheck size={13} />
-                ) : (
-                  <UserPlus size={13} />
+            {!isMe && (
+              <div className="x-profile-actions">
+                {onOpenChat && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={dmBlocked}
+                    title={dmBlocked ? 'User has turned off direct messages' : `Message ${displayName}`}
+                    onClick={() => {
+                      onOpenChat(profile);
+                      onClose();
+                    }}
+                    data-testid="peer-message-btn"
+                  >
+                    {dmBlocked ? <Lock size={14} /> : <MessageCircle size={14} />}
+                    <span>Message</span>
+                  </button>
                 )}
-                <span>{display.isFollowing ? 'Following' : 'Follow'}</span>
-              </button>
+                <button
+                  type="button"
+                  className={profile?.isFollowing ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
+                  onClick={handleFollowToggle}
+                  disabled={followBusy}
+                  data-testid="peer-follow-btn"
+                >
+                  {profile?.isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
+                  <span>{profile?.isFollowing ? 'Following' : 'Follow'}</span>
+                </button>
+              </div>
             )}
           </div>
 
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: '12px 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-              <Loader2 size={15} className="animate-spin" style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-              Loading profile details...
+          {/* Identity */}
+          <div className="x-profile-identity">
+            <div className="x-profile-name-row">
+              <h2 className="x-profile-name">{displayName}</h2>
+              {profile?.verificationStatus === 'verified' && (
+                <CheckCircle2 size={17} color="var(--success, #16a34a)" title="Verified UNILAG Pharmacy Student" />
+              )}
+              {profile?.isSuperAdmin ? (
+                <span className="admin-pill info">Super Admin</span>
+              ) : profile?.role && profile.role !== 'student' ? (
+                <span className="admin-pill info" style={{ textTransform: 'capitalize' }}>
+                  {profile.role.replace('_', ' ')}
+                </span>
+              ) : null}
             </div>
-          ) : (
-            <>
-              {display.bio && (
-                <p style={{ fontSize: '12.5px', color: 'var(--text-main)', margin: 0, lineHeight: 1.45, background: 'var(--surface-muted)', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                  {display.bio}
-                </p>
+            <div className="x-profile-handle">
+              {profile?.level || 'Pharmacy'}
+              {profile?.department ? ` · ${profile.department}` : ''}
+              {presenceLabel && (
+                <>
+                  {' · '}
+                  <span style={{ color: profile?.isOnline ? 'var(--success, #16a34a)' : 'var(--text-muted)' }}>
+                    {presenceLabel}
+                  </span>
+                </>
               )}
+            </div>
+          </div>
 
-              {Array.isArray(display.interests) && display.interests.length > 0 && (
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {display.interests.map((interest, idx) => (
-                    <span
-                      key={idx}
-                      style={{ fontSize: '11px', background: 'var(--indigo-bg)', color: 'var(--indigo-text)', padding: '2px 8px', borderRadius: '999px', fontWeight: 500 }}
-                    >
-                      {interest}
-                    </span>
-                  ))}
-                </div>
-              )}
+          {/* Bio */}
+          {profile?.bio ? (
+            <p className="x-profile-bio">{profile.bio}</p>
+          ) : loadingProfile ? (
+            <p className="x-profile-bio" style={{ color: 'var(--text-muted)' }}>Loading bio...</p>
+          ) : null}
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border)', textAlign: 'center' }}>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }} data-testid="peer-followers-count">
-                    {followersCount}
-                  </div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Followers</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
-                    {followingCount}
-                  </div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Following</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                    <MessageSquare size={12} color="var(--primary)" />
-                    {postsCount}
-                  </div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Posts</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                    <Award size={12} color="var(--accent)" />
-                    {reputationPoints}
-                  </div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Rep</div>
-                </div>
-              </div>
-              {materialsCount > 0 && (
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <BookOpen size={12} color="var(--primary)" />
-                  <span>{materialsCount} Vault materials shared</span>
-                </div>
-              )}
-            </>
+          {/* Open / Public Details (honoring privacy!) */}
+          <div className="x-profile-meta-list">
+            {profile?.email && (
+              <span><Mail size={13} /> {profile.email}</span>
+            )}
+            {profile?.matricNumber && (
+              <span><Hash size={13} /> {profile.matricNumber}</span>
+            )}
+            {profile?.createdAt && (
+              <span><Calendar size={13} /> Joined {formatJoinDate(profile.createdAt)}</span>
+            )}
+          </div>
+
+          {/* Interests */}
+          {Array.isArray(profile?.interests) && profile.interests.length > 0 && (
+            <div className="x-profile-interests">
+              {profile.interests.slice(0, 8).map((interest) => (
+                <span key={interest} className="support-pill">{interest}</span>
+              ))}
+            </div>
           )}
+
+          {/* Social links (if public) */}
+          {hasSocials && (
+            <div className="x-profile-socials">
+              {socialLinks.twitter && (
+                <a href={socialLinks.twitter.startsWith('http') ? socialLinks.twitter : `https://x.com/${socialLinks.twitter.replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink size={12} /> X / Twitter
+                </a>
+              )}
+              {socialLinks.linkedin && (
+                <a href={socialLinks.linkedin.startsWith('http') ? socialLinks.linkedin : `https://${socialLinks.linkedin}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink size={12} /> LinkedIn
+                </a>
+              )}
+              {socialLinks.github && (
+                <a href={socialLinks.github.startsWith('http') ? socialLinks.github : `https://github.com/${socialLinks.github.replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink size={12} /> GitHub
+                </a>
+              )}
+            </div>
+          )}
+
+          {/* Counts Row */}
+          <div className="x-profile-stats">
+            <span><strong>{profile?.followingCount ?? profile?.stats?.followingCount ?? 0}</strong> Following</span>
+            <span><strong>{profile?.followersCount ?? profile?.stats?.followersCount ?? 0}</strong> Followers</span>
+            <span><strong>{profile?.stats?.postsCount ?? posts.length}</strong> Posts</span>
+          </div>
+
+          {/* Twitter/X Style Tabs */}
+          <div className="x-profile-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'posts'}
+              className={`x-profile-tab ${activeTab === 'posts' ? 'active' : ''}`}
+              onClick={() => setActiveTab('posts')}
+            >
+              Posts
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'media'}
+              className={`x-profile-tab ${activeTab === 'media' ? 'active' : ''}`}
+              onClick={() => setActiveTab('media')}
+            >
+              Media
+            </button>
+          </div>
+
+          {error && <div className="alert-box error" style={{ marginTop: '10px' }}>{error}</div>}
+
+          {/* Past Posts Feed */}
+          <div className="x-profile-posts">
+            {loadingPosts ? (
+              <div className="support-empty">
+                <Loader2 size={16} className="admin-spin" /> Loading {activeTab}...
+              </div>
+            ) : posts.length === 0 ? (
+              <div className="support-empty">
+                {activeTab === 'media' ? 'No photos or videos posted yet.' : 'No posts yet.'}
+              </div>
+            ) : (
+              posts.map((post) => (
+                <article
+                  key={post._id}
+                  className="x-profile-post-card"
+                  onClick={() => {
+                    if (onOpenPost) {
+                      onOpenPost(post._id);
+                      onClose();
+                    }
+                  }}
+                >
+                  {post.title && <div className="x-post-title">{post.title}</div>}
+                  <p className="x-post-text">{post.content}</p>
+                  {Array.isArray(post.media) && post.media.length > 0 && (
+                    <div className="x-post-media-grid">
+                      {post.media.slice(0, 4).map((m, idx) =>
+                        m.type === 'video' ? (
+                          <video
+                            key={idx}
+                            src={m.url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="x-post-media-item"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        ) : (
+                          <img
+                            key={idx}
+                            src={m.url}
+                            alt={m.name || 'Post media'}
+                            className="x-post-media-item"
+                          />
+                        )
+                      )}
+                    </div>
+                  )}
+                  <div className="x-post-metrics">
+                    <span><Heart size={12} /> {post.likesCount || 0}</span>
+                    <span><MessageSquare size={12} /> {post.commentsCount || 0}</span>
+                    <span><Eye size={12} /> {post.viewsCount || 0}</span>
+                    <span className="x-post-date">
+                      {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : ''}
+                    </span>
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </div>

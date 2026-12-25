@@ -29,7 +29,7 @@ async function getMyProfile(req, res, next) {
 async function updateMyProfile(req, res, next) {
   try {
     const student = req.user;
-    const { bio, department, avatar, interests, phone, socialLinks } = req.body;
+    const { bio, department, avatar, interests, phone, socialLinks, privacy } = req.body;
 
     if (bio !== undefined) {
       if (typeof bio !== 'string' || bio.length > 300) {
@@ -77,6 +77,22 @@ async function updateMyProfile(req, res, next) {
         linkedin: typeof socialLinks.linkedin === 'string' ? socialLinks.linkedin.trim() : student.socialLinks?.linkedin || '',
         twitter: typeof socialLinks.twitter === 'string' ? socialLinks.twitter.trim() : student.socialLinks?.twitter || '',
         github: typeof socialLinks.github === 'string' ? socialLinks.github.trim() : student.socialLinks?.github || ''
+      };
+    }
+
+    if (privacy && typeof privacy === 'object') {
+      const current = student.privacy || {};
+      student.privacy = {
+        showEmail: privacy.showEmail !== undefined ? Boolean(privacy.showEmail) : Boolean(current.showEmail),
+        showMatricNumber: privacy.showMatricNumber !== undefined ? Boolean(privacy.showMatricNumber) : Boolean(current.showMatricNumber),
+        showSocialLinks: privacy.showSocialLinks !== undefined ? Boolean(privacy.showSocialLinks) : current.showSocialLinks !== false,
+        showOnlineStatus: privacy.showOnlineStatus !== undefined ? Boolean(privacy.showOnlineStatus) : current.showOnlineStatus !== false,
+        showReadReceipts: privacy.showReadReceipts !== undefined ? Boolean(privacy.showReadReceipts) : current.showReadReceipts !== false,
+        allowDMs: ['everyone', 'followers', 'nobody'].includes(privacy.allowDMs)
+          ? privacy.allowDMs
+          : ['everyone', 'followers', 'nobody'].includes(current.allowDMs)
+            ? current.allowDMs
+            : 'everyone'
       };
     }
 
@@ -204,9 +220,76 @@ async function listStudentDirectory(req, res, next) {
   }
 }
 
+/**
+ * Get real past posts (and optional media-only filter) for a user profile
+ * GET /api/profile/:id/posts?mediaOnly=true&page=1&limit=20
+ */
+async function getUserPosts(req, res, next) {
+  try {
+    const Post = require('../models/Post');
+    const Like = require('../models/Like');
+    const { id } = req.params;
+    const mediaOnly = req.query.mediaOnly === 'true';
+    const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limitNum = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 20));
+
+    if (!isValidId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid student ID format.' });
+    }
+
+    const userExists = await User.findById(id);
+    if (!userExists) {
+      return res.status(404).json({ success: false, message: 'Student profile not found.' });
+    }
+
+    let posts = await Post.find({ author: id, isDeleted: false })
+      .sort({ createdAt: -1 })
+      .populate('author', 'fullName level department verificationStatus role avatar isSuperAdmin');
+
+    if (mediaOnly) {
+      posts = posts.filter((p) => Array.isArray(p.media) && p.media.length > 0);
+    }
+
+    const total = posts.length;
+    const slice = posts.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+
+    let likedSet = new Set();
+    if (req.user && slice.length > 0) {
+      const likes = await Like.find({
+        user: req.user._id,
+        targetType: 'post',
+        targetId: { $in: slice.map((p) => p._id) }
+      });
+      likedSet = new Set(likes.map((l) => String(l.targetId)));
+    }
+
+    const formatted = slice.map((p) => {
+      const obj = typeof p.toObject === 'function' ? p.toObject() : { ...p };
+      obj.viewsCount = Number(obj.viewsCount) || 0;
+      obj.isLiked = likedSet.has(String(obj._id));
+      obj.media = Array.isArray(obj.media) ? obj.media : [];
+      return obj;
+    });
+
+    return res.status(200).json({
+      success: true,
+      posts: formatted,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages: Math.ceil(total / limitNum) || 1
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getMyProfile,
   updateMyProfile,
   getUserProfile,
+  getUserPosts,
   listStudentDirectory
 };

@@ -1,5 +1,8 @@
 const { awardPoints } = require('../services/pointsService');
+const { recordAudit } = require('../services/auditService');
+const { sendNotification } = require('./notificationController');
 const Post = require('../models/Post');
+const PostView = require('../models/PostView');
 const User = require('../models/User');
 const Like = require('../models/Like');
 const ReLink = require('../models/ReLink');
@@ -13,6 +16,34 @@ const {
   isValidDepartmentCode,
   isValidCourseCode
 } = require('@pharmalink/shared');
+
+const MAX_POST_MEDIA_ITEMS = 4;
+const MAX_MEDIA_DATA_CHARS = 3_800_000; // ~2.8MB binary safely under serverless limit
+
+function sanitizePostMedia(rawMedia) {
+  if (!Array.isArray(rawMedia)) return [];
+  const cleaned = [];
+  for (const item of rawMedia.slice(0, MAX_POST_MEDIA_ITEMS)) {
+    if (!item || typeof item !== 'object') continue;
+    const type = item.type === 'video' ? 'video' : item.type === 'image' ? 'image' : null;
+    const url = typeof item.url === 'string' ? item.url.trim() : '';
+    if (!type || !url || url.length > MAX_MEDIA_DATA_CHARS) continue;
+    const isHttps = /^https:\/\//i.test(url);
+    const isSafeImage = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(url);
+    const isSafeVideo = /^data:video\/(mp4|webm|quicktime);base64,[A-Za-z0-9+/=]+$/i.test(url);
+    if (!isHttps && !(type === 'image' && isSafeImage) && !(type === 'video' && isSafeVideo)) {
+      continue;
+    }
+    cleaned.push({
+      type,
+      url,
+      name: typeof item.name === 'string' ? item.name.trim().slice(0, 120) : '',
+      mimeType: typeof item.mimeType === 'string' ? item.mimeType.trim().slice(0, 60) : '',
+      size: typeof item.size === 'number' && Number.isFinite(item.size) ? item.size : null
+    });
+  }
+  return cleaned;
+}
 
 /**
  * Extract hashtag strings from post text (e.g., "#medicinalchem #pharmacy")
@@ -126,6 +157,8 @@ async function createPost(req, res, next) {
     const canPin = ['admin', 'moderator', 'pans_exec'].includes(user.role);
     const pinRequested = Boolean(isPinned && canPin);
 
+    const mediaItems = sanitizePostMedia(req.body.media);
+
     const newPost = new Post({
       author: user._id,
       title: title && typeof title === 'string' ? title.trim() : '',
@@ -135,6 +168,8 @@ async function createPost(req, res, next) {
       department: targetDept,
       courseCode: parsedCourse,
       tags: combinedTags,
+      media: mediaItems,
+      viewsCount: 0,
       isPinned: pinRequested,
       pinnedAt: pinRequested ? new Date() : null,
       pinnedBy: pinRequested ? user._id : null
@@ -335,7 +370,8 @@ async function getFeed(req, res, next) {
       safe.hasLiked = likedPostIds.has(pid);
       safe.hasReLinked = relinkedPostIds.has(pid);
       safe.hasBookmarked = bookmarkedPostIds.has(pid);
-      safe.viewsCount = (Number(safe.viewsCount) || 0) + 1;
+      safe.viewsCount = Number(safe.viewsCount) || 0;
+      safe.media = Array.isArray(safe.media) ? safe.media : [];
       if (feed === 'following' && relinkedByMap.has(pid)) {
         const authorId = safe.author && typeof safe.author === 'object' ? String(safe.author._id) : String(safe.author);
         if (!followingSet || !followingSet.has(authorId)) {
@@ -356,14 +392,6 @@ async function getFeed(req, res, next) {
         const scoreDiff = scorePost(b) - scorePost(a);
         if (scoreDiff !== 0) return scoreDiff;
         return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-      });
-    }
-
-    // Track feed impressions asynchronously
-    if (posts.length > 0) {
-      const viewedIds = posts.map((p) => p._id);
-      Post.updateMany({ _id: { $in: viewedIds } }, { $inc: { viewsCount: 1 } }).catch((err) => {
-        if (process.env.NODE_ENV !== 'test') console.error('Failed to increment feed viewsCount:', err.message);
       });
     }
 
@@ -391,7 +419,7 @@ async function getPostById(req, res, next) {
     const { id } = req.params;
 
     const post = await Post.findOne({ _id: id, isDeleted: false })
-      .populate('author', 'fullName level department verificationStatus role avatar matricNumber');
+      .populate('author', 'fullName level department verificationStatus role avatar matricNumber isSuperAdmin');
 
     if (!post) {
       return res.status(404).json({
@@ -400,18 +428,22 @@ async function getPostById(req, res, next) {
       });
     }
 
+    const currentUserId = req.user ? req.user._id : null;
     const shouldTrackView = req.query.trackView !== '0' && req.query.trackView !== 'false';
-    if (shouldTrackView) {
-      await Post.findByIdAndUpdate(id, { $inc: { viewsCount: 1 } }).catch((err) => {
-        if (process.env.NODE_ENV !== 'test') console.error('Failed to increment viewsCount:', err.message);
-      });
+    let viewIncremented = false;
+
+    if (shouldTrackView && currentUserId) {
+      const existingView = await PostView.findOne({ post: id, viewer: String(currentUserId) });
+      if (!existingView) {
+        await PostView.create({ post: id, viewer: String(currentUserId) }).catch(() => {});
+        await Post.findByIdAndUpdate(id, { $inc: { viewsCount: 1 } }).catch(() => {});
+        viewIncremented = true;
+      }
     }
 
-    const currentUserId = req.user ? req.user._id : null;
     const safePost = post.toSafePost(currentUserId);
-    if (shouldTrackView) {
-      safePost.viewsCount = (Number(safePost.viewsCount) || 0) + 1;
-    }
+    safePost.viewsCount = (Number(safePost.viewsCount) || 0) + (viewIncremented ? 1 : 0);
+    safePost.media = Array.isArray(safePost.media) ? safePost.media : [];
 
     if (currentUserId) {
       const [like, relink, bookmark] = await Promise.all([
@@ -589,7 +621,7 @@ async function deletePost(req, res, next) {
     }
 
     const isAuthor = post.author.toString() === user._id.toString();
-    const isStaff = ['admin', 'moderator'].includes(user.role);
+    const isStaff = Boolean(user.isSuperAdmin || ['admin', 'moderator'].includes(user.role));
 
     if (!isAuthor && !isStaff) {
       return res.status(403).json({
@@ -598,7 +630,20 @@ async function deletePost(req, res, next) {
       });
     }
 
+    const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 160) : '';
+    const rawNote = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+    const fullReason = rawReason
+      ? rawNote
+        ? `${rawReason} — ${rawNote}`
+        : rawReason
+      : rawNote || 'Removed by platform administration for violating community guidelines.';
+
     post.isDeleted = true;
+    post.deletedAt = new Date();
+    post.deletedBy = user._id;
+    if (!isAuthor && isStaff) {
+      post.deleteReason = fullReason;
+    }
     await post.save();
 
     // Decrement author post count (prevent negative)
@@ -611,9 +656,31 @@ async function deletePost(req, res, next) {
       });
     }
 
+    // Notify poster and log audit entry when removed by admin/super-admin
+    if (!isAuthor && isStaff && authorId) {
+      const snippet = String(post.title || post.content || 'Your post').trim().slice(0, 60);
+      await sendNotification({
+        recipient: authorId,
+        sender: user._id,
+        type: 'post_removed',
+        message: `Your post ("${snippet}") was removed by an admin. Reason: ${fullReason}`
+      }).catch(() => {});
+
+      await recordAudit({
+        actor: user,
+        action: 'post_deleted_by_admin',
+        targetType: 'post',
+        targetId: post._id,
+        summary: `Deleted post by ${authorDoc?.fullName || 'student'}: ${fullReason}`,
+        meta: { reason: fullReason }
+      }).catch(() => {});
+    }
+
     return res.status(200).json({
       success: true,
-      message: 'Post deleted successfully.'
+      message: !isAuthor && isStaff
+        ? 'Post removed and author notified.'
+        : 'Post deleted successfully.'
     });
   } catch (error) {
     next(error);
@@ -662,11 +729,52 @@ async function togglePinPost(req, res, next) {
   }
 }
 
+/**
+ * Record an honest unique view for a post (deduplicated per viewer)
+ * POST /api/posts/:id/view
+ */
+async function recordPostView(req, res, next) {
+  try {
+    const { id } = req.params;
+    const viewerId = req.user?._id ? String(req.user._id) : null;
+    if (!viewerId) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+
+    const post = await Post.findOne({ _id: id, isDeleted: false });
+    if (!post) {
+      return res.status(404).json({ success: false, message: 'Post not found.' });
+    }
+
+    const existing = await PostView.findOne({ post: id, viewer: viewerId });
+    if (existing) {
+      return res.status(200).json({
+        success: true,
+        counted: false,
+        viewsCount: Number(post.viewsCount) || 0
+      });
+    }
+
+    await PostView.create({ post: id, viewer: viewerId });
+    const nextCount = (Number(post.viewsCount) || 0) + 1;
+    await Post.findByIdAndUpdate(id, { $set: { viewsCount: nextCount } });
+
+    return res.status(200).json({
+      success: true,
+      counted: true,
+      viewsCount: nextCount
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   createPost,
   getFeed,
   getPostById,
   updatePost,
   deletePost,
-  togglePinPost
+  togglePinPost,
+  recordPostView
 };

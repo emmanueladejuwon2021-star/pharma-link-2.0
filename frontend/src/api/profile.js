@@ -106,3 +106,18 @@ export async function fetchFollowStatus(token, userId) {
   }
   return data;
 }
+
+export async function fetchUserPosts(token, userId, { mediaOnly = false, page = 1, limit = 20 } = {}) {
+  const params = new URLSearchParams();
+  if (mediaOnly) params.set('mediaOnly', 'true');
+  params.set('page', String(page));
+  params.set('limit', String(limit));
+  const res = await fetch(`${API_BASE}/profile/${userId}/posts?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || 'Failed to load user posts');
+  }
+  return data;
+}

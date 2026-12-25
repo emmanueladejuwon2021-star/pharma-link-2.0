@@ -5,7 +5,8 @@ const {
   getPostById,
   updatePost,
   deletePost,
-  togglePinPost
+  togglePinPost,
+  recordPostView
 } = require('../controllers/postController');
 const {
   createComment,
@@ -30,6 +31,7 @@ router.post('/', requireAuth, createPost);
 
 // Single post operations
 router.get('/:id', requireAuth, getPostById);
+router.post('/:id/view', requireAuth, recordPostView);
 router.patch('/:id', requireAuth, updatePost);
 router.delete('/:id', requireAuth, deletePost);
 

@@ -14,7 +14,8 @@ import {
   ShieldAlert,
   Trophy,
   Sun,
-  Moon
+  Moon,
+  MessageCircle
 } from 'lucide-react';
 import AuthModal from './components/AuthModal';
 import VerificationSection from './components/VerificationSection';
@@ -27,6 +28,7 @@ import AdminConsole from './components/AdminConsole';
 import AdminAccessModal from './components/AdminAccessModal';
 import AdminInviteScreen from './components/AdminInviteScreen';
 import WaitingListScreen from './components/WaitingListScreen';
+import MessagesSection from './components/MessagesSection';
 import SearchModal from './components/SearchModal';
 import NotificationsModal from './components/NotificationsModal';
 import GamificationSection from './components/GamificationSection';
@@ -34,6 +36,7 @@ import HelpSupportModal from './components/HelpSupportModal';
 import QuizQuestsSection from './components/QuizQuestsSection';
 import PeerProfileModal from './components/PeerProfileModal';
 import { fetchUnreadCount } from './api/notifications';
+import { fetchUnreadMessagesCount } from './api/chat';
 import './App.css';
 
 export default function App() {
@@ -115,7 +118,9 @@ export default function App() {
   const [isAdminAccessOpen, setIsAdminAccessOpen] = useState(false);
   const [adminPreviewMode, setAdminPreviewMode] = useState(false);
   const [selectedPeer, setSelectedPeer] = useState(null);
+  const [chatTargetPeer, setChatTargetPeer] = useState(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const adminTapCountRef = useRef(0);
   const adminTapTimerRef = useRef(null);
 
@@ -201,10 +206,15 @@ export default function App() {
       })
       .then((data) => {
         setUser(data.user);
-        // Load initial unread notifications count
+        // Load initial unread notifications & messages count
         fetchUnreadCount({ token })
           .then((nd) => setUnreadNotifCount(nd.unreadCount || 0))
           .catch(() => {});
+        if (data.user?.verificationStatus === 'verified' || data.user?.role === 'admin' || data.user?.role === 'moderator') {
+          fetchUnreadMessagesCount({ token })
+            .then((md) => setUnreadMessagesCount(md.unreadCount || 0))
+            .catch(() => {});
+        }
       })
       .catch(() => {
         localStorage.removeItem('pharmalink_token');
@@ -419,6 +429,23 @@ export default function App() {
             <span>Home</span>
           </a>
           <a
+            href="#messages"
+            className={`nav-link ${activeView === 'messages' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('messages');
+            }}
+            data-testid="nav-messages"
+          >
+            <MessageCircle />
+            <span>Messages</span>
+            {unreadMessagesCount > 0 && (
+              <span className="nav-badge" data-testid="nav-messages-badge">
+                {unreadMessagesCount}
+              </span>
+            )}
+          </a>
+          <a
             href="#vault"
             className={`nav-link ${activeView === 'vault' ? 'active' : ''}`}
             onClick={(e) => {
@@ -612,6 +639,18 @@ export default function App() {
                 </div>
               )}
 
+              {/* Direct Messages / Chat Section */}
+              {activeView === 'messages' && (
+                <MessagesSection
+                  user={user}
+                  token={token}
+                  initialPeer={chatTargetPeer}
+                  onClearInitialPeer={() => setChatTargetPeer(null)}
+                  onUnreadChange={(cnt) => setUnreadMessagesCount(cnt)}
+                  onSelectPeer={openPeerProfile}
+                />
+              )}
+
               {/* Vault: Materials & Courses (decluttered with tabs) */}
               {activeView === 'vault' && (
                 <div>
@@ -766,6 +805,11 @@ export default function App() {
         peer={selectedPeer}
         currentUser={user}
         token={token}
+        onOpenChat={(peer) => {
+          setChatTargetPeer(peer);
+          setActiveView('messages');
+        }}
+        onOpenPost={(postId) => openPostInFeed(postId)}
       />
 
       {/* Notifications Modal (EPIC-014) */}
@@ -809,21 +853,25 @@ export default function App() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveView('messages')}
+            className={`mobile-nav-link ${activeView === 'messages' ? 'active' : ''}`}
+            data-testid="mobile-nav-messages"
+            style={{ position: 'relative' }}
+          >
+            <MessageCircle />
+            <span>Chat</span>
+            {unreadMessagesCount > 0 && (
+              <span className="mobile-nav-badge">{unreadMessagesCount}</span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveView('vault')}
             className={`mobile-nav-link ${activeView === 'vault' ? 'active' : ''}`}
             data-testid="mobile-nav-vault"
           >
             <BookOpen />
             <span>Vault</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('quizzes')}
-            className={`mobile-nav-link ${activeView === 'quizzes' ? 'active' : ''}`}
-            data-testid="mobile-nav-quizzes"
-          >
-            <Layers />
-            <span>Quizzes</span>
           </button>
           <button
             type="button"

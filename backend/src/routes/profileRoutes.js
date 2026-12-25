@@ -3,6 +3,7 @@ const {
   getMyProfile,
   updateMyProfile,
   getUserProfile,
+  getUserPosts,
   listStudentDirectory
 } = require('../controllers/profileController');
 const {
@@ -29,7 +30,8 @@ router.get('/:id/followers', requireAuth, getUserFollowers);
 router.get('/:id/following', requireAuth, getUserFollowing);
 router.get('/:id/follow-status', requireAuth, getFollowStatus);
 
-// Public student profile
+// Public student profile & past posts
+router.get('/:id/posts', requireAuth, getUserPosts);
 router.get('/:id', requireAuth, getUserProfile);
 
 module.exports = router;
