@@ -3,18 +3,21 @@ const User = require('../models/User');
 const {
   VERIFICATION_STATUS,
   USER_ROLES,
-  isValidVerificationDocType
+  isValidVerificationDocType,
+  isValidDepartmentCode,
+  isValidStudentPhotoUrl,
+  isValidProofDocumentUrl
 } = require('@pharmalink/shared');
 
 /**
- * Submit verification request (Student)
+ * Submit or resubmit verification request (Student)
  * POST /api/verification/submit
  */
 async function submitVerification(req, res, next) {
   try {
     const student = req.user;
 
-    // Reject if already verified
+    // Guard 21: Reject if already verified
     if (student.verificationStatus === VERIFICATION_STATUS.VERIFIED) {
       return res.status(400).json({
         success: false,
@@ -22,7 +25,7 @@ async function submitVerification(req, res, next) {
       });
     }
 
-    // Prevent duplicate active pending submissions
+    // Guard 20: Prevent duplicate active pending submissions
     const activePending = await VerificationRequest.findOne({
       user: student._id,
       status: VERIFICATION_STATUS.PENDING
@@ -31,13 +34,21 @@ async function submitVerification(req, res, next) {
     if (activePending) {
       return res.status(409).json({
         success: false,
-        message: 'You already have an active verification request pending review.'
+        message: 'You already have an active verification request pending review. Please wait for an admin decision.'
       });
     }
 
-    const { documentType, documentUrl, fileName, fileSize } = req.body;
+    const {
+      documentType,
+      documentUrl,
+      fileName,
+      fileSize,
+      studentPhotoUrl,
+      studentPhotoName,
+      department
+    } = req.body || {};
 
-    // Validate document type
+    // Guard 7: Validate document type
     if (!documentType || !isValidVerificationDocType(documentType)) {
       return res.status(400).json({
         success: false,
@@ -45,34 +56,78 @@ async function submitVerification(req, res, next) {
       });
     }
 
-    // Validate document attachment/URL
-    if (!documentUrl || typeof documentUrl !== 'string' || !documentUrl.trim()) {
+    // Guards 11, 12, 13: Validate proof document attachment/URL
+    const cleanDocUrl = typeof documentUrl === 'string' ? documentUrl.trim() : '';
+    if (!cleanDocUrl) {
       return res.status(400).json({
         success: false,
-        message: 'Verification document file or attachment is required.'
+        message: 'Verification document photo or PDF is required.'
       });
     }
+    if (!isValidProofDocumentUrl(cleanDocUrl)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid proof document format or size. Upload a JPG, PNG, WebP image or PDF under 3 MB.'
+      });
+    }
+
+    // Guards 10, 12, 13: Validate student photo/selfie
+    const cleanPhotoUrl = typeof studentPhotoUrl === 'string' ? studentPhotoUrl.trim() : '';
+    if (!cleanPhotoUrl) {
+      return res.status(400).json({
+        success: false,
+        message: 'A clear photo of yourself is required so admins can verify your identity.'
+      });
+    }
+    if (!isValidStudentPhotoUrl(cleanPhotoUrl)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid student photo format or size. Upload a JPG, PNG, or WebP photo under 2 MB.'
+      });
+    }
+
+    // Guard 6: Validate department if supplied or present on user
+    const cleanDepartment = String(department || student.department || '').trim().toUpperCase();
+    if (!isValidDepartmentCode(cleanDepartment)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select your valid UNILAG Faculty of Pharmacy department (CPH, PCH, PCT, PCG, or PCL).'
+      });
+    }
+
+    const previousRequest = await VerificationRequest.findOne({ user: student._id });
 
     // Create verification request
     const verificationRequest = await VerificationRequest.create({
       user: student._id,
       matricNumber: student.matricNumber,
       fullName: student.fullName,
+      email: student.email,
       level: student.level,
+      department: cleanDepartment,
       documentType,
-      documentUrl: documentUrl.trim(),
-      fileName: fileName || 'verification_document',
-      fileSize: fileSize || null,
-      status: VERIFICATION_STATUS.PENDING
+      documentUrl: cleanDocUrl,
+      fileName: typeof fileName === 'string' && fileName.trim() ? fileName.trim().slice(0, 120) : 'verification_document',
+      fileSize: typeof fileSize === 'number' && Number.isFinite(fileSize) ? fileSize : null,
+      studentPhotoUrl: cleanPhotoUrl,
+      studentPhotoName:
+        typeof studentPhotoName === 'string' && studentPhotoName.trim()
+          ? studentPhotoName.trim().slice(0, 120)
+          : 'student_photo',
+      status: VERIFICATION_STATUS.PENDING,
+      isResubmission: Boolean(previousRequest || student.verificationStatus === VERIFICATION_STATUS.REJECTED),
+      submittedAt: new Date()
     });
 
     // Update student's verification status to pending
     student.verificationStatus = VERIFICATION_STATUS.PENDING;
+    student.department = cleanDepartment;
+    student.avatar = cleanPhotoUrl;
     await student.save();
 
     return res.status(201).json({
       success: true,
-      message: 'Verification document submitted successfully. Awaiting review by PANS administration.',
+      message: 'Verification details submitted successfully. You are on the waiting list pending admin review.',
       verificationRequest
     });
   } catch (error) {

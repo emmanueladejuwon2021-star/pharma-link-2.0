@@ -155,6 +155,50 @@ function isValidReportReason(reason) {
   return REPORT_REASONS.includes(reason.trim().toLowerCase());
 }
 
+/**
+ * Normalize full name whitespace
+ */
+function normalizeFullName(name) {
+  if (!name || typeof name !== 'string') return '';
+  return name.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Validate full name (first + last name, realistic characters)
+ */
+function isValidFullName(name) {
+  const clean = normalizeFullName(name);
+  if (clean.length < 4 || clean.length > 120) return false;
+  const parts = clean.split(' ');
+  if (parts.length < 2) return false;
+  return parts.every((part) => part.length >= 2 && /^[A-Za-zÀ-ÖØ-öø-ÿ.'-]+$/.test(part));
+}
+
+const MAX_STUDENT_PHOTO_CHARS = 2_800_000; // ~2MB binary image encoded in base64
+const MAX_PROOF_DOC_CHARS = 4_200_000; // ~3MB binary image/PDF encoded in base64
+
+/**
+ * Validate student photo/selfie URL or data URI (JPEG, PNG, WebP only)
+ */
+function isValidStudentPhotoUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > MAX_STUDENT_PHOTO_CHARS) return false;
+  if (/^https:\/\//i.test(trimmed)) return true;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+}
+
+/**
+ * Validate proof document URL or data URI (JPEG, PNG, WebP, or PDF only)
+ */
+function isValidProofDocumentUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > MAX_PROOF_DOC_CHARS) return false;
+  if (/^https:\/\//i.test(trimmed)) return true;
+  return /^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+}
+
 module.exports = {
   isValidUnilagEmail,
   isValidMatricNumber,
@@ -172,5 +216,11 @@ module.exports = {
   isValidAnnouncementCategory,
   isValidAnnouncementPriority,
   isValidReportContentType,
-  isValidReportReason
+  isValidReportReason,
+  normalizeFullName,
+  isValidFullName,
+  isValidStudentPhotoUrl,
+  isValidProofDocumentUrl,
+  MAX_STUDENT_PHOTO_CHARS,
+  MAX_PROOF_DOC_CHARS
 };

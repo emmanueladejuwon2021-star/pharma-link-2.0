@@ -7,10 +7,11 @@ const {
   updateMaterial,
   deleteMaterial
 } = require('../controllers/materialController');
-const { requireAuth } = require('../middleware/authMiddleware');
+const { requireAuth, requireVerified } = require('../middleware/authMiddleware');
 const { uploadMaterialFile } = require('../middleware/uploadMiddleware');
 
 const router = express.Router();
+router.use(requireAuth, requireVerified);
 
 // List materials and upload material
 router.get('/', requireAuth, getMaterials);

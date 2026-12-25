@@ -11,9 +11,10 @@ const {
   getUserFollowing,
   getFollowStatus
 } = require('../controllers/followController');
-const { requireAuth } = require('../middleware/authMiddleware');
+const { requireAuth, requireVerified } = require('../middleware/authMiddleware');
 
 const router = express.Router();
+router.use(requireAuth, requireVerified);
 
 // Active student's profile
 router.get('/me', requireAuth, getMyProfile);

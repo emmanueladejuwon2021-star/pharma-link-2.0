@@ -1,10 +1,18 @@
 const User = require('../models/User');
+const VerificationRequest = require('../models/VerificationRequest');
 const config = require('../config');
 const { generateToken } = require('../utils/token');
 const {
+  VERIFICATION_STATUS,
   isValidUnilagEmail,
   isValidMatricNumber,
-  isValidLevel
+  isValidLevel,
+  isValidDepartmentCode,
+  isValidVerificationDocType,
+  normalizeFullName,
+  isValidFullName,
+  isValidStudentPhotoUrl,
+  isValidProofDocumentUrl
 } = require('@pharmalink/shared');
 
 function getConfiguredAdminEmails() {
@@ -21,38 +29,64 @@ function isConfiguredAdminEmail(email) {
 }
 
 /**
- * Register a new UNILAG Pharmacy student account
+ * Register a new UNILAG Pharmacy student account (Waitlist / Pending Verification)
  * POST /api/auth/register
  */
 async function register(req, res, next) {
+  let createdUserId = null;
   try {
-    const { fullName, email, matricNumber, level, password } = req.body;
+    const {
+      fullName,
+      email,
+      matricNumber,
+      level,
+      department,
+      password,
+      confirmPassword,
+      documentType,
+      documentUrl,
+      fileName,
+      fileSize,
+      studentPhotoUrl,
+      studentPhotoName
+    } = req.body || {};
 
-    // Field existence
+    // Core field existence (Guard 1)
     if (!fullName || !email || !matricNumber || !level || !password) {
       return res.status(400).json({
         success: false,
-        message: 'All fields (fullName, email, matricNumber, level, password) are required.'
+        message: 'All required fields (full name, email, matric number, level, password) must be completed.'
       });
     }
 
-    // UNILAG email validation
-    if (!isValidUnilagEmail(email)) {
+    // Full name sanity & whitespace cleanup (Guard 2)
+    const cleanFullName = normalizeFullName(fullName);
+    if (!isValidFullName(cleanFullName)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your full name (first and last name, letters only) as it appears on your UNILAG ID.'
+      });
+    }
+
+    // UNILAG email validation (Guard 3)
+    const normalizedEmail = String(email).toLowerCase().trim();
+    if (!isValidUnilagEmail(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         message: 'Registration is restricted to UNILAG students (@live.unilag.edu.ng or @unilag.edu.ng).'
       });
     }
 
-    // Matriculation format validation
-    if (!isValidMatricNumber(matricNumber)) {
+    // Matriculation format validation (Guard 4)
+    const cleanMatric = String(matricNumber).trim();
+    if (!isValidMatricNumber(cleanMatric)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid matriculation number format. Must be a 9-digit UNILAG matric number.'
+        message: 'Invalid matriculation number format. Must be an exact 9-digit UNILAG matric number.'
       });
     }
 
-    // Eligible level check (200L to 500L)
+    // Eligible level check (200L to 500L) (Guard 5)
     if (!isValidLevel(level)) {
       return res.status(400).json({
         success: false,
@@ -60,31 +94,17 @@ async function register(req, res, next) {
       });
     }
 
-    // Password strength check
+    // Password strength & optional confirmation check (Guard 15)
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({
         success: false,
         message: 'Password must be at least 8 characters long.'
       });
     }
-
-    const normalizedEmail = email.toLowerCase().trim();
-
-    // Check for existing user with same email
-    const existingEmail = await User.findOne({ email: normalizedEmail });
-    if (existingEmail) {
-      return res.status(409).json({
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      return res.status(400).json({
         success: false,
-        message: 'An account with this UNILAG email address already exists.'
-      });
-    }
-
-    // Check for existing user with same matric number
-    const existingMatric = await User.findOne({ matricNumber: matricNumber.trim() });
-    if (existingMatric) {
-      return res.status(409).json({
-        success: false,
-        message: 'An account with this matriculation number already exists.'
+        message: 'Passwords do not match.'
       });
     }
 
@@ -100,29 +120,139 @@ async function register(req, res, next) {
       }
     }
 
-    // Create user
+    // Department & verification proof required for every student signup (Guards 6, 7, 10, 11, 12, 13)
+    const cleanDepartment = String(department || '').trim().toUpperCase();
+    const cleanDocUrl = typeof documentUrl === 'string' ? documentUrl.trim() : '';
+    const cleanPhotoUrl = typeof studentPhotoUrl === 'string' ? studentPhotoUrl.trim() : '';
+
+    if (!grantInitialAdmin) {
+      if (!isValidDepartmentCode(cleanDepartment)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select your valid UNILAG Faculty of Pharmacy department (CPH, PCH, PCT, PCG, or PCL).'
+        });
+      }
+
+      if (!documentType || !isValidVerificationDocType(documentType)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please choose an accepted UNILAG Pharmacy proof document type.'
+        });
+      }
+
+      if (!cleanDocUrl) {
+        return res.status(400).json({
+          success: false,
+          message: 'You must upload a clear photo or PDF of your UNILAG student ID, course form, or exam docket.'
+        });
+      }
+
+      if (!isValidProofDocumentUrl(cleanDocUrl)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid proof document format or size. Upload a JPG, PNG, WebP image or PDF under 3 MB.'
+        });
+      }
+
+      if (!cleanPhotoUrl) {
+        return res.status(400).json({
+          success: false,
+          message: 'You must upload a clear photo of yourself so admins can verify your identity.'
+        });
+      }
+
+      if (!isValidStudentPhotoUrl(cleanPhotoUrl)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid student photo format or size. Upload a JPG, PNG, or WebP photo under 2 MB.'
+        });
+      }
+    }
+
+    // Check for existing user with same email (Guard 8)
+    const existingEmail = await User.findOne({ email: normalizedEmail });
+    if (existingEmail) {
+      const statusNote =
+        existingEmail.verificationStatus === VERIFICATION_STATUS.PENDING
+          ? ' Your application is currently pending admin verification. Please sign in to check your status.'
+          : existingEmail.verificationStatus === VERIFICATION_STATUS.REJECTED
+            ? ' Please sign in to view the rejection reason and resubmit your details.'
+            : ' Please sign in instead.';
+      return res.status(409).json({
+        success: false,
+        message: `An account with this UNILAG email address already exists.${statusNote}`
+      });
+    }
+
+    // Check for existing user with same matric number (Guard 9)
+    const existingMatric = await User.findOne({ matricNumber: cleanMatric });
+    if (existingMatric) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with this matriculation number already exists. Please sign in to check your verification status.'
+      });
+    }
+
+    // Create user in pending waitlist state (unless configured admin)
     const user = new User({
-      fullName: fullName.trim(),
+      fullName: cleanFullName,
       email: normalizedEmail,
-      matricNumber: matricNumber.trim(),
+      matricNumber: cleanMatric,
       level,
+      department: isValidDepartmentCode(cleanDepartment) ? cleanDepartment : null,
+      avatar: cleanPhotoUrl || null,
       password,
-      ...(grantInitialAdmin ? { role: 'admin', verificationStatus: 'verified' } : {})
+      ...(grantInitialAdmin
+        ? { role: 'admin', verificationStatus: VERIFICATION_STATUS.VERIFIED }
+        : { role: 'student', verificationStatus: VERIFICATION_STATUS.PENDING })
     });
 
     await user.save();
+    createdUserId = user._id;
+
+    // Create linked waiting-list verification request for admins to review
+    if (!grantInitialAdmin) {
+      await VerificationRequest.create({
+        user: user._id,
+        matricNumber: user.matricNumber,
+        fullName: user.fullName,
+        email: user.email,
+        level: user.level,
+        department: cleanDepartment,
+        documentType,
+        documentUrl: cleanDocUrl,
+        fileName: typeof fileName === 'string' && fileName.trim() ? fileName.trim().slice(0, 120) : 'verification_document',
+        fileSize: typeof fileSize === 'number' && Number.isFinite(fileSize) ? fileSize : null,
+        studentPhotoUrl: cleanPhotoUrl,
+        studentPhotoName:
+          typeof studentPhotoName === 'string' && studentPhotoName.trim()
+            ? studentPhotoName.trim().slice(0, 120)
+            : 'student_photo',
+        status: VERIFICATION_STATUS.PENDING,
+        isResubmission: false,
+        submittedAt: new Date()
+      });
+    }
 
     const token = generateToken(user);
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: grantInitialAdmin
         ? 'Admin account created and verified.'
-        : 'Account created successfully. Awaiting student verification.',
+        : 'Application received! You are now on the verification waiting list. An admin will review your details and photo before unlocking access.',
       token,
       user: user.toSafeObject()
     });
   } catch (error) {
+    // Guard 17: Rollback orphaned user if verification request creation failed
+    if (createdUserId) {
+      try {
+        await User.findByIdAndDelete(createdUserId);
+      } catch (_) {
+        // Best-effort cleanup
+      }
+    }
     next(error);
   }
 }

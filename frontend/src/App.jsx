@@ -25,6 +25,7 @@ import MaterialsSection from './components/MaterialsSection';
 import AnnouncementsSection from './components/AnnouncementsSection';
 import AdminConsole from './components/AdminConsole';
 import AdminAccessModal from './components/AdminAccessModal';
+import WaitingListScreen from './components/WaitingListScreen';
 import SearchModal from './components/SearchModal';
 import NotificationsModal from './components/NotificationsModal';
 import GamificationSection from './components/GamificationSection';
@@ -219,6 +220,7 @@ export default function App() {
   };
 
   const isStaff = user && (user.role === 'admin' || user.role === 'moderator');
+  const isLockedUnverified = Boolean(user && !isStaff && (user.verificationStatus !== 'verified' || user.isSuspended));
 
   const handleSecretAdminTap = () => {
     if (adminTapTimerRef.current) {
@@ -286,56 +288,62 @@ export default function App() {
 
           {user ? (
             <>
-              {/* Global Search Button */}
-              <button
-                onClick={() => setIsSearchOpen(true)}
-                data-testid="header-search-btn"
-                className="header-icon-btn"
-                title="Search (Posts, Vault, Students)"
-                aria-label="Search BD-Pharm"
-              >
-                <Search size={15} />
-                <span className="search-hint">Search</span>
-              </button>
-
-              {/* Notifications Button */}
-              <button
-                onClick={() => setIsNotificationsOpen(true)}
-                data-testid="header-notifications-btn"
-                className="header-icon-btn"
-                title="Notifications"
-                aria-label="Notifications"
-                style={{ position: 'relative' }}
-              >
-                <Bell size={16} />
-                {unreadNotifCount > 0 && (
-                  <span
-                    data-testid="unread-badge"
-                    style={{
-                      position: 'absolute',
-                      top: '-4px',
-                      right: '-4px',
-                      background: 'var(--danger)',
-                      color: '#ffffff',
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      borderRadius: '999px',
-                      padding: '1px 5px',
-                      lineHeight: 1.2
-                    }}
+              {!isLockedUnverified && (
+                <>
+                  {/* Global Search Button */}
+                  <button
+                    onClick={() => setIsSearchOpen(true)}
+                    data-testid="header-search-btn"
+                    className="header-icon-btn"
+                    title="Search (Posts, Vault, Students)"
+                    aria-label="Search BD-Pharm"
                   >
-                    {unreadNotifCount}
-                  </span>
-                )}
-              </button>
+                    <Search size={15} />
+                    <span className="search-hint">Search</span>
+                  </button>
+
+                  {/* Notifications Button */}
+                  <button
+                    onClick={() => setIsNotificationsOpen(true)}
+                    data-testid="header-notifications-btn"
+                    className="header-icon-btn"
+                    title="Notifications"
+                    aria-label="Notifications"
+                    style={{ position: 'relative' }}
+                  >
+                    <Bell size={16} />
+                    {unreadNotifCount > 0 && (
+                      <span
+                        data-testid="unread-badge"
+                        style={{
+                          position: 'absolute',
+                          top: '-4px',
+                          right: '-4px',
+                          background: 'var(--danger)',
+                          color: '#ffffff',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          borderRadius: '999px',
+                          padding: '1px 5px',
+                          lineHeight: 1.2
+                        }}
+                      >
+                        {unreadNotifCount}
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
 
               {/* User Session Badge */}
               <div
                 className="user-badge"
                 data-testid="user-session-badge"
-                style={{ cursor: 'pointer' }}
-                onClick={() => setActiveView('profile')}
-                title="View profile"
+                style={{ cursor: isLockedUnverified ? 'default' : 'pointer' }}
+                onClick={() => {
+                  if (!isLockedUnverified) setActiveView('profile');
+                }}
+                title={isLockedUnverified ? 'Awaiting Verification' : 'View profile'}
               >
                 <span className="user-avatar" aria-hidden="true">
                   {(user.fullName || 'U').charAt(0).toUpperCase()}
@@ -373,6 +381,7 @@ export default function App() {
       {/* Main Body */}
       <div className="app-body">
         {/* Sidebar */}
+        {!isLockedUnverified && (
         <aside className="sidebar" aria-label="Primary navigation">
           <div className="nav-group-label">Main</div>
           <a
@@ -506,6 +515,7 @@ export default function App() {
             <span>Help</span>
           </a>
         </aside>
+        )}
 
         {/* Content */}
         <main className="main-content">
@@ -517,6 +527,19 @@ export default function App() {
               </div>
               <AuthModal onAuthSuccess={handleAuthSuccess} />
             </>
+          ) : isLockedUnverified ? (
+            <WaitingListScreen
+              user={user}
+              token={token}
+              onUserUpdated={(updated) => {
+                setUser(updated);
+                try {
+                  localStorage.setItem('pharmalink_user', JSON.stringify(updated));
+                } catch (_) {}
+              }}
+              onLogout={handleLogout}
+              onOpenSupport={() => setIsSupportOpen(true)}
+            />
           ) : (
             <div>
               {/* Verification Section */}
@@ -732,7 +755,7 @@ export default function App() {
       />
 
       {/* Mobile Bottom Navigation Bar */}
-      {user && (
+      {user && !isLockedUnverified && (
         <nav className="mobile-nav" data-testid="mobile-nav" aria-label="Mobile navigation">
           <button
             type="button"

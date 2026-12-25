@@ -125,5 +125,14 @@ module.exports = {
   isValidAnnouncementCategory: (cat) => require('./validation').isValidAnnouncementCategory(cat),
   isValidAnnouncementPriority: (prio) => require('./validation').isValidAnnouncementPriority(prio),
   isValidReportContentType: (t) => require('./validation').isValidReportContentType(t),
-  isValidReportReason: (r) => require('./validation').isValidReportReason(r)
+  isValidReportReason: (r) => require('./validation').isValidReportReason(r),
+  isValidUnilagEmail: (e) => require('./validation').isValidUnilagEmail(e),
+  isValidMatricNumber: (m) => require('./validation').isValidMatricNumber(m),
+  isValidLevel: (l) => require('./validation').isValidLevel(l),
+  isValidDepartmentCode: (c) => require('./validation').isValidDepartmentCode(c),
+  isValidVerificationDocType: (d) => require('./validation').isValidVerificationDocType(d),
+  normalizeFullName: (n) => require('./validation').normalizeFullName(n),
+  isValidFullName: (n) => require('./validation').isValidFullName(n),
+  isValidStudentPhotoUrl: (u) => require('./validation').isValidStudentPhotoUrl(u),
+  isValidProofDocumentUrl: (u) => require('./validation').isValidProofDocumentUrl(u)
 };

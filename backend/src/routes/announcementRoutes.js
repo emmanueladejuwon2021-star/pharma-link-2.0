@@ -6,9 +6,10 @@ const {
   togglePinAnnouncement,
   deleteAnnouncement
 } = require('../controllers/announcementController');
-const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { requireAuth, requireRole, requireVerified } = require('../middleware/authMiddleware');
 
 const router = express.Router();
+router.use(requireAuth, requireVerified);
 
 router.get('/', requireAuth, getAnnouncements);
 router.post('/', requireAuth, requireRole('pans_exec', 'level_rep', 'admin'), createAnnouncement);

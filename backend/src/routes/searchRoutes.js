@@ -1,10 +1,10 @@
 const express = require('express');
 const { globalSearch } = require('../controllers/searchController');
-const { requireAuth } = require('../middleware/authMiddleware');
+const { requireAuth, requireVerified } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
-// Search is accessible to all authenticated pharmacy students
-router.get('/', requireAuth, globalSearch);
+// Search is restricted to verified pharmacy students
+router.get('/', requireAuth, requireVerified, globalSearch);
 
 module.exports = router;

@@ -949,25 +949,78 @@ export default function AdminConsole({ token, currentUser }) {
                         }
                         aria-label={`Select ${req.user?.fullName || 'student'}`}
                       />
-                      <div className="admin-row-content">
-                        <div className="admin-row-title-line">
-                          <span className="admin-row-title">{req.user?.fullName || 'Unknown Student'}</span>
-                          {req.user?.level && <span className="admin-pill info">{req.user.level}</span>}
-                          {req.user?.matricNumber && <span className="admin-pill">{req.user.matricNumber}</span>}
-                        </div>
-                        <p className="admin-row-meta">
-                          {req.documentType} &middot; {req.fileName || 'uploaded_doc'}
-                        </p>
-                        {req.documentUrl && (
+                      <div className="admin-row-content" style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+                        {req.studentPhotoUrl && (
                           <button
                             type="button"
-                            onClick={() => setPreviewDoc({ url: req.documentUrl, name: req.fileName || req.documentType, docType: req.documentType })}
-                            className="admin-inline-link"
-                            data-testid={`view-doc-btn-${req._id}`}
+                            onClick={() =>
+                              setPreviewDoc({
+                                url: req.studentPhotoUrl,
+                                name: req.studentPhotoName || `${req.user?.fullName || 'Student'} Photo`,
+                                docType: 'Student Photo / Selfie'
+                              })
+                            }
+                            title="Click to enlarge student photo"
+                            data-testid={`view-photo-btn-${req._id}`}
+                            style={{
+                              padding: 0,
+                              border: '1px solid var(--border)',
+                              borderRadius: '10px',
+                              overflow: 'hidden',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                              background: 'none',
+                              width: '52px',
+                              height: '52px'
+                            }}
                           >
-                            <FileText size={13} /> Preview document
+                            <img
+                              src={req.studentPhotoUrl}
+                              alt={`${req.user?.fullName || 'Student'} photo`}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
                           </button>
                         )}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="admin-row-title-line">
+                            <span className="admin-row-title">{req.user?.fullName || req.fullName || 'Unknown Student'}</span>
+                            {(req.user?.level || req.level) && <span className="admin-pill info">{req.user?.level || req.level}</span>}
+                            {(req.department || req.user?.department) && <span className="admin-pill">{req.department || req.user?.department}</span>}
+                            {(req.user?.matricNumber || req.matricNumber) && <span className="admin-pill">{req.user?.matricNumber || req.matricNumber}</span>}
+                            {req.isResubmission && <span className="admin-pill warning">Resubmitted</span>}
+                          </div>
+                          <p className="admin-row-meta">
+                            {(req.user?.email || req.email) ? `${req.user?.email || req.email} · ` : ''}
+                            {req.documentType} &middot; {req.fileName || 'uploaded_doc'}
+                          </p>
+                          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '4px' }}>
+                            {req.documentUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewDoc({ url: req.documentUrl, name: req.fileName || req.documentType, docType: req.documentType })}
+                                className="admin-inline-link"
+                                data-testid={`view-doc-btn-${req._id}`}
+                              >
+                                <FileText size={13} /> Preview document
+                              </button>
+                            )}
+                            {req.studentPhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewDoc({
+                                    url: req.studentPhotoUrl,
+                                    name: req.studentPhotoName || 'Student Photo',
+                                    docType: 'Student Photo / Selfie'
+                                  })
+                                }
+                                className="admin-inline-link"
+                              >
+                                Preview photo
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     </div>
                     <div className="admin-row-actions">

@@ -1,6 +1,33 @@
-import React, { useState } from 'react';
-import { UserPlus, LogIn, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  UserPlus,
+  LogIn,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  Camera,
+  FileText,
+  CheckCircle2,
+  X,
+  Clock
+} from 'lucide-react';
 import { parseJsonResponse } from '../api/http';
+import { processProofDocumentFile, processStudentPhotoFile } from '../utils/fileUpload';
+
+const DEPARTMENT_OPTIONS = [
+  { code: 'CPH', name: 'Clinical Pharmacy & Biopharmacy' },
+  { code: 'PCH', name: 'Pharmaceutical Chemistry' },
+  { code: 'PCT', name: 'Pharmaceutics & Pharm. Technology' },
+  { code: 'PCG', name: 'Pharmacognosy' },
+  { code: 'PCL', name: 'Pharmacology, Therapeutics & Toxicology' }
+];
+
+const DOC_TYPE_OPTIONS = [
+  'Faculty ID Card',
+  'UNILAG Student ID Card',
+  'Course Registration Form (Duly Signed)',
+  'Docket / Exam Slip'
+];
 
 export default function AuthModal({ onAuthSuccess }) {
   const [mode, setMode] = useState('login'); // 'login' or 'register'
@@ -9,30 +36,80 @@ export default function AuthModal({ onAuthSuccess }) {
     email: '',
     matricNumber: '',
     level: '200L',
+    department: 'CPH',
+    documentType: DOC_TYPE_OPTIONS[0],
     identifier: '',
     password: '',
     confirmPassword: ''
   });
+  const [studentPhoto, setStudentPhoto] = useState(null); // { dataUrl, fileName, fileSize }
+  const [proofDocument, setProofDocument] = useState(null); // { dataUrl, fileName, fileSize }
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const submitLockRef = useRef(false);
 
   const handleChange = (e) => {
-    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    const nextValue = name === 'matricNumber' ? value.replace(/\D/g, '').slice(0, 9) : value;
+    setFormData((prev) => ({ ...prev, [name]: nextValue }));
     if (error) setError(null);
+  };
+
+  const handleStudentPhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setUploadingPhoto(true);
+    try {
+      const processed = await processStudentPhotoFile(file);
+      setStudentPhoto(processed);
+    } catch (err) {
+      setStudentPhoto(null);
+      setError(err.message || 'Could not process student photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleProofDocumentChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setUploadingDoc(true);
+    try {
+      const processed = await processProofDocumentFile(file);
+      setProofDocument(processed);
+    } catch (err) {
+      setProofDocument(null);
+      setError(err.message || 'Could not process proof document.');
+    } finally {
+      setUploadingDoc(false);
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current || uploadingPhoto || uploadingDoc) return;
     setError(null);
 
     if (mode === 'register') {
-      const fullName = formData.fullName.trim();
-      const email = formData.email.trim();
+      const fullName = formData.fullName.trim().replace(/\s+/g, ' ');
+      const email = formData.email.trim().toLowerCase();
       const matricNumber = formData.matricNumber.trim();
-      if (fullName.length < 2) {
-        setError('Please enter your full name.');
+      const nameParts = fullName.split(' ');
+
+      if (
+        fullName.length < 4 ||
+        nameParts.length < 2 ||
+        !nameParts.every((part) => part.length >= 2 && /^[A-Za-zÀ-ÖØ-öø-ÿ.'-]+$/.test(part))
+      ) {
+        setError('Please enter your full name (first and last name, letters only) as it appears on your UNILAG ID.');
         return;
       }
       if (!/^[a-zA-Z0-9._%+-]+@(live\.)?unilag\.edu\.ng$/i.test(email)) {
@@ -41,6 +118,22 @@ export default function AuthModal({ onAuthSuccess }) {
       }
       if (!/^\d{9}$/.test(matricNumber)) {
         setError('Matric number must be exactly 9 digits.');
+        return;
+      }
+      if (!formData.department) {
+        setError('Please select your Faculty of Pharmacy department.');
+        return;
+      }
+      if (!formData.documentType) {
+        setError('Please choose your proof document type.');
+        return;
+      }
+      if (!proofDocument?.dataUrl) {
+        setError('Please upload a clear photo or PDF of your UNILAG Pharmacy ID, course form, or exam docket.');
+        return;
+      }
+      if (!studentPhoto?.dataUrl) {
+        setError('Please upload a clear photo of yourself so admins can confirm your identity.');
         return;
       }
       if (formData.password.length < 8) {
@@ -52,6 +145,7 @@ export default function AuthModal({ onAuthSuccess }) {
         return;
       }
 
+      submitLockRef.current = true;
       setLoading(true);
       try {
         const res = await fetch('/api/auth/register', {
@@ -62,7 +156,15 @@ export default function AuthModal({ onAuthSuccess }) {
             email,
             matricNumber,
             level: formData.level,
-            password: formData.password
+            department: formData.department,
+            documentType: formData.documentType,
+            documentUrl: proofDocument.dataUrl,
+            fileName: proofDocument.fileName,
+            fileSize: proofDocument.fileSize,
+            studentPhotoUrl: studentPhoto.dataUrl,
+            studentPhotoName: studentPhoto.fileName,
+            password: formData.password,
+            confirmPassword: formData.confirmPassword
           })
         });
         const data = await parseJsonResponse(res, 'Registration failed');
@@ -71,6 +173,7 @@ export default function AuthModal({ onAuthSuccess }) {
         setError(err.message);
       } finally {
         setLoading(false);
+        submitLockRef.current = false;
       }
       return;
     }
@@ -80,7 +183,12 @@ export default function AuthModal({ onAuthSuccess }) {
       setError('Please enter your UNILAG email or matric number.');
       return;
     }
+    if (!formData.password) {
+      setError('Please enter your password.');
+      return;
+    }
 
+    submitLockRef.current = true;
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -97,6 +205,7 @@ export default function AuthModal({ onAuthSuccess }) {
       setError(err.message);
     } finally {
       setLoading(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -104,7 +213,7 @@ export default function AuthModal({ onAuthSuccess }) {
     <div className="auth-card" data-testid="auth-component">
       <div className="auth-header">
         <h3 className="auth-title">
-          {mode === 'login' ? 'Student Sign In' : 'Create Student Account'}
+          {mode === 'login' ? 'Student Sign In' : 'Apply for Verification'}
         </h3>
         <p className="auth-subtitle">
           Faculty of Pharmacy, University of Lagos (200L–500L)
@@ -138,6 +247,30 @@ export default function AuthModal({ onAuthSuccess }) {
         </button>
       </div>
 
+      {mode === 'register' && (
+        <div
+          className="alert-box info"
+          data-testid="waitlist-register-notice"
+          style={{
+            marginBottom: '14px',
+            display: 'flex',
+            gap: '8px',
+            alignItems: 'flex-start',
+            fontSize: '0.84rem',
+            lineHeight: 1.45,
+            background: 'rgba(234, 179, 8, 0.1)',
+            border: '1px solid rgba(234, 179, 8, 0.35)',
+            color: 'var(--text-main)'
+          }}
+        >
+          <Clock size={16} style={{ flexShrink: 0, marginTop: '2px', color: 'var(--accent, #eab308)' }} />
+          <span>
+            <strong>Approval Required:</strong> New accounts are placed on a verification waiting list.
+            Submit all required UNILAG Pharmacy details and your photo below — content unlocks only after an admin approves you.
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="alert-box error" data-testid="auth-error">
           <AlertCircle size={16} />
@@ -149,7 +282,7 @@ export default function AuthModal({ onAuthSuccess }) {
         {mode === 'register' ? (
           <>
             <div className="form-group">
-              <label htmlFor="fullName">Full Name</label>
+              <label htmlFor="fullName">Full Name (matching your UNILAG ID) *</label>
               <input
                 id="fullName"
                 name="fullName"
@@ -157,12 +290,13 @@ export default function AuthModal({ onAuthSuccess }) {
                 placeholder="e.g. Babatunde Adeyemi"
                 value={formData.fullName}
                 onChange={handleChange}
+                autoComplete="name"
                 required
               />
             </div>
 
             <div className="form-group">
-              <label htmlFor="email">UNILAG Student Email</label>
+              <label htmlFor="email">UNILAG Student Email *</label>
               <input
                 id="email"
                 name="email"
@@ -170,17 +304,19 @@ export default function AuthModal({ onAuthSuccess }) {
                 placeholder="student@live.unilag.edu.ng"
                 value={formData.email}
                 onChange={handleChange}
+                autoComplete="email"
                 required
               />
             </div>
 
             <div className="form-row">
               <div className="form-group flex-1">
-                <label htmlFor="matricNumber">Matric Number (9 digits)</label>
+                <label htmlFor="matricNumber">Matric Number (9 digits) *</label>
                 <input
                   id="matricNumber"
                   name="matricNumber"
                   type="text"
+                  inputMode="numeric"
                   placeholder="190805001"
                   maxLength={9}
                   value={formData.matricNumber}
@@ -190,12 +326,13 @@ export default function AuthModal({ onAuthSuccess }) {
               </div>
 
               <div className="form-group flex-1">
-                <label htmlFor="level">Academic Level</label>
+                <label htmlFor="level">Academic Level *</label>
                 <select
                   id="level"
                   name="level"
                   value={formData.level}
                   onChange={handleChange}
+                  required
                 >
                   <option value="200L">200L</option>
                   <option value="300L">300L</option>
@@ -206,7 +343,184 @@ export default function AuthModal({ onAuthSuccess }) {
             </div>
 
             <div className="form-group">
-              <label htmlFor="reg-password">Password (min 8 chars)</label>
+              <label htmlFor="department">Faculty of Pharmacy Department *</label>
+              <select
+                id="department"
+                name="department"
+                value={formData.department}
+                onChange={handleChange}
+                required
+              >
+                {DEPARTMENT_OPTIONS.map((dept) => (
+                  <option key={dept.code} value={dept.code}>
+                    {dept.code} — {dept.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="documentType">Proof of Studentship Document Type *</label>
+              <select
+                id="documentType"
+                name="documentType"
+                value={formData.documentType}
+                onChange={handleChange}
+                required
+              >
+                {DOC_TYPE_OPTIONS.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Proof Document Upload */}
+            <div className="form-group">
+              <label htmlFor="proofDocumentInput">Upload Proof Document (JPG, PNG, WebP, or PDF, max 3 MB) *</label>
+              {!proofDocument ? (
+                <label
+                  htmlFor="proofDocumentInput"
+                  data-testid="upload-proof-doc-label"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    padding: '12px',
+                    borderRadius: '10px',
+                    border: '1.5px dashed var(--border-strong)',
+                    background: 'var(--surface-soft, var(--input-bg))',
+                    color: 'var(--text-main)',
+                    fontSize: '0.86rem',
+                    cursor: 'pointer',
+                    textAlign: 'center'
+                  }}
+                >
+                  <FileText size={16} />
+                  <span>{uploadingDoc ? 'Processing document...' : 'Choose ID Card / Course Form / Docket'}</span>
+                </label>
+              ) : (
+                <div
+                  data-testid="proof-doc-preview"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--success, #16a34a)',
+                    background: 'rgba(22, 163, 74, 0.08)',
+                    fontSize: '0.84rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <CheckCircle2 size={16} style={{ color: 'var(--success, #16a34a)', flexShrink: 0 }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {proofDocument.fileName}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setProofDocument(null)}
+                    aria-label="Remove proof document"
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+              <input
+                id="proofDocumentInput"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={handleProofDocumentChange}
+                data-testid="proof-document-input"
+                style={{ display: 'none' }}
+              />
+            </div>
+
+            {/* Student Selfie / Photo Upload */}
+            <div className="form-group">
+              <label htmlFor="studentPhotoInput">Upload Your Clear Photo / Selfie (JPG, PNG, or WebP, max 2 MB) *</label>
+              {!studentPhoto ? (
+                <label
+                  htmlFor="studentPhotoInput"
+                  data-testid="upload-student-photo-label"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    padding: '12px',
+                    borderRadius: '10px',
+                    border: '1.5px dashed var(--border-strong)',
+                    background: 'var(--surface-soft, var(--input-bg))',
+                    color: 'var(--text-main)',
+                    fontSize: '0.86rem',
+                    cursor: 'pointer',
+                    textAlign: 'center'
+                  }}
+                >
+                  <Camera size={16} />
+                  <span>{uploadingPhoto ? 'Processing photo...' : 'Upload a Clear Photo of Yourself'}</span>
+                </label>
+              ) : (
+                <div
+                  data-testid="student-photo-preview"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    padding: '8px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--success, #16a34a)',
+                    background: 'rgba(22, 163, 74, 0.08)',
+                    fontSize: '0.84rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <img
+                      src={studentPhoto.dataUrl}
+                      alt="Student preview"
+                      style={{
+                        width: '40px',
+                        height: '40px',
+                        borderRadius: '8px',
+                        objectFit: 'cover',
+                        flexShrink: 0,
+                        border: '1px solid var(--border)'
+                      }}
+                    />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {studentPhoto.fileName}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStudentPhoto(null)}
+                    aria-label="Remove student photo"
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+              <input
+                id="studentPhotoInput"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleStudentPhotoChange}
+                data-testid="student-photo-input"
+                style={{ display: 'none' }}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="reg-password">Password (min 8 chars) *</label>
               <div style={{ position: 'relative' }}>
                 <input
                   id="reg-password"
@@ -216,6 +530,7 @@ export default function AuthModal({ onAuthSuccess }) {
                   minLength={8}
                   value={formData.password}
                   onChange={handleChange}
+                  autoComplete="new-password"
                   style={{ width: '100%', paddingRight: '36px' }}
                   required
                 />
@@ -232,7 +547,7 @@ export default function AuthModal({ onAuthSuccess }) {
             </div>
 
             <div className="form-group">
-              <label htmlFor="confirmPassword">Confirm Password</label>
+              <label htmlFor="confirmPassword">Confirm Password *</label>
               <div style={{ position: 'relative' }}>
                 <input
                   id="confirmPassword"
@@ -242,6 +557,7 @@ export default function AuthModal({ onAuthSuccess }) {
                   minLength={8}
                   value={formData.confirmPassword}
                   onChange={handleChange}
+                  autoComplete="new-password"
                   style={{ width: '100%', paddingRight: '36px' }}
                   required
                 />
@@ -268,6 +584,7 @@ export default function AuthModal({ onAuthSuccess }) {
                 placeholder="student@live.unilag.edu.ng or 190805001"
                 value={formData.identifier}
                 onChange={handleChange}
+                autoComplete="username"
                 required
               />
             </div>
@@ -282,6 +599,7 @@ export default function AuthModal({ onAuthSuccess }) {
                   placeholder="••••••••"
                   value={formData.password}
                   onChange={handleChange}
+                  autoComplete="current-password"
                   style={{ width: '100%', paddingRight: '36px' }}
                   required
                 />
@@ -302,10 +620,16 @@ export default function AuthModal({ onAuthSuccess }) {
         <button
           type="submit"
           className="submit-button"
-          disabled={loading}
+          disabled={loading || uploadingPhoto || uploadingDoc}
           data-testid="auth-submit-btn"
         >
-          {loading ? 'Processing...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+          {loading
+            ? mode === 'register'
+              ? 'Submitting Application...'
+              : 'Signing In...'
+            : mode === 'login'
+              ? 'Sign In'
+              : 'Submit for Verification'}
         </button>
       </form>
     </div>

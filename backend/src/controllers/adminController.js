@@ -109,10 +109,20 @@ async function approveVerification(req, res, next) {
       });
     }
 
-    if (verification.status === VERIFICATION_STATUS.VERIFIED) {
-      return res.status(400).json({
+    // Guard 23: Prevent double-reviewing or overriding a completed decision
+    if (verification.status !== VERIFICATION_STATUS.PENDING) {
+      return res.status(409).json({
         success: false,
-        message: 'Student is already verified.'
+        message: `This request has already been reviewed (current status: ${verification.status}). Please refresh the queue.`
+      });
+    }
+
+    // Guard 24: Check that associated student record still exists
+    const student = await User.findById(verification.user);
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'Associated student account no longer exists. It may have been deleted.'
       });
     }
 
@@ -122,11 +132,27 @@ async function approveVerification(req, res, next) {
     verification.rejectionReason = null;
     await verification.save();
 
+    const updateFields = { verificationStatus: VERIFICATION_STATUS.VERIFIED };
+    if (verification.department && !student.department) {
+      updateFields.department = verification.department;
+    }
+    if (verification.studentPhotoUrl && !student.avatar) {
+      updateFields.avatar = verification.studentPhotoUrl;
+    }
+
     // Update student user record
     await User.findByIdAndUpdate(verification.user, {
-      $set: { verificationStatus: VERIFICATION_STATUS.VERIFIED },
+      $set: updateFields,
       $inc: { 'stats.reputationPoints': 10 } // Bonus on verification
     });
+
+    await recordAudit({
+      actor: adminUser,
+      action: 'verification_approved',
+      targetType: 'verification',
+      targetId: verification._id,
+      summary: `Approved verification for ${student.fullName} (${student.matricNumber})`
+    }).catch(() => {});
 
     // Send confirmation notification
     await sendNotification({
@@ -138,7 +164,7 @@ async function approveVerification(req, res, next) {
 
     return res.status(200).json({
       success: true,
-      message: 'Student verification approved successfully.',
+      message: `Student ${student.fullName} verification approved successfully.`,
       verification
     });
   } catch (error) {
@@ -153,8 +179,16 @@ async function approveVerification(req, res, next) {
 async function rejectVerification(req, res, next) {
   try {
     const { id } = req.params;
-    const { reason = 'Document submitted could not be verified against faculty records.' } = req.body;
+    const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
     const adminUser = req.user;
+
+    // Guard 22: Require a clear rejection reason so students know what to fix
+    if (!rawReason || rawReason.length < 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a clear rejection reason (at least 5 characters) so the student knows what to fix.'
+      });
+    }
 
     const verification = await VerificationRequest.findById(id);
     if (!verification) {
@@ -164,8 +198,25 @@ async function rejectVerification(req, res, next) {
       });
     }
 
+    // Guard 23: Prevent double-reviewing or overriding a completed decision
+    if (verification.status !== VERIFICATION_STATUS.PENDING) {
+      return res.status(409).json({
+        success: false,
+        message: `This request has already been reviewed (current status: ${verification.status}). Please refresh the queue.`
+      });
+    }
+
+    // Guard 24: Check that associated student record still exists
+    const student = await User.findById(verification.user);
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'Associated student account no longer exists. It may have been deleted.'
+      });
+    }
+
     verification.status = VERIFICATION_STATUS.REJECTED;
-    verification.rejectionReason = reason;
+    verification.rejectionReason = rawReason;
     verification.reviewedBy = adminUser._id;
     verification.reviewedAt = new Date();
     await verification.save();
@@ -174,11 +225,19 @@ async function rejectVerification(req, res, next) {
       $set: { verificationStatus: VERIFICATION_STATUS.REJECTED }
     });
 
+    await recordAudit({
+      actor: adminUser,
+      action: 'verification_rejected',
+      targetType: 'verification',
+      targetId: verification._id,
+      summary: `Rejected verification for ${student.fullName} (${student.matricNumber}): ${rawReason}`
+    }).catch(() => {});
+
     await sendNotification({
       recipient: verification.user,
       sender: adminUser._id,
       type: 'verification_rejected',
-      message: `Your verification request was rejected: ${reason}`
+      message: `Your verification request was rejected: ${rawReason}`
     });
 
     return res.status(200).json({

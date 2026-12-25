@@ -19,9 +19,10 @@ const {
   toggleReLinkPost,
   toggleBookmark
 } = require('../controllers/engagementController');
-const { requireAuth } = require('../middleware/authMiddleware');
+const { requireAuth, requireVerified } = require('../middleware/authMiddleware');
 
 const router = express.Router();
+router.use(requireAuth, requireVerified);
 
 // Social feed and post creation (authenticated pharmacy students)
 router.get('/', requireAuth, getFeed);
