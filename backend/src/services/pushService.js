@@ -1,7 +1,20 @@
-const webpush = require('web-push');
 const PushSubscription = require('../models/PushSubscription');
 
+let webpushModulePromise = null;
 let vapidConfigured = false;
+
+async function getWebPush() {
+  if (!webpushModulePromise) {
+    webpushModulePromise = import('web-push')
+      .then((mod) => mod.default || mod)
+      .catch((err) => {
+        webpushModulePromise = null;
+        console.error('[WebPush] Failed to load web-push module:', err.message);
+        return null;
+      });
+  }
+  return webpushModulePromise;
+}
 
 function getVapidConfig() {
   const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
@@ -15,17 +28,21 @@ function isPushConfigured() {
   return Boolean(publicKey && privateKey);
 }
 
-function ensureVapidConfigured() {
-  if (vapidConfigured) return true;
+async function ensureVapidConfigured() {
+  if (vapidConfigured) return getWebPush();
   const { publicKey, privateKey, subject } = getVapidConfig();
-  if (!publicKey || !privateKey) return false;
+  if (!publicKey || !privateKey) return null;
+
+  const webpush = await getWebPush();
+  if (!webpush || typeof webpush.setVapidDetails !== 'function') return null;
+
   try {
     webpush.setVapidDetails(subject, publicKey, privateKey);
     vapidConfigured = true;
-    return true;
+    return webpush;
   } catch (err) {
     console.error('[WebPush] Invalid VAPID configuration:', err.message);
-    return false;
+    return null;
   }
 }
 
@@ -40,7 +57,9 @@ function getPublicVapidKey() {
  */
 async function sendPushToUser(userId, payload = {}) {
   try {
-    if (!userId || !ensureVapidConfigured()) return { sent: 0, skipped: true };
+    if (!userId) return { sent: 0, skipped: true };
+    const webpush = await ensureVapidConfigured();
+    if (!webpush) return { sent: 0, skipped: true };
 
     const subs = await PushSubscription.find({ user: String(userId) });
     if (!subs || subs.length === 0) return { sent: 0 };
@@ -86,7 +105,7 @@ async function sendPushToUser(userId, payload = {}) {
  * Send a Web Push notification to multiple user IDs (e.g., followers of a new post).
  */
 async function sendPushToUsers(userIds, payload = {}) {
-  if (!Array.isArray(userIds) || userIds.length === 0 || !ensureVapidConfigured()) {
+  if (!Array.isArray(userIds) || userIds.length === 0 || !isPushConfigured()) {
     return { sent: 0, skipped: true };
   }
   const uniqueIds = Array.from(new Set(userIds.map((id) => String(id)).filter(Boolean))).slice(0, 100);
