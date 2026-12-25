@@ -37,30 +37,57 @@ export default function NotificationsModal({
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (isOpen) {
-      loadNotifications();
+      loadNotifications({ targetPage: 1, append: false, filterUnread: unreadOnly });
     }
-  }, [isOpen]);
+  }, [isOpen, unreadOnly]);
 
   function updateCount(n) {
     setUnreadCount(n);
     if (onNotificationCountChange) onNotificationCountChange(n);
   }
 
-  async function loadNotifications() {
+  async function loadNotifications({ targetPage = 1, append = false, filterUnread = unreadOnly } = {}) {
     try {
-      setLoading(true);
+      if (append) setLoadingMore(true);
+      else setLoading(true);
       setError('');
-      const data = await fetchNotifications({ token });
-      setNotifications(data.notifications || []);
+      const data = await fetchNotifications({
+        page: targetPage,
+        limit: 20,
+        unreadOnly: filterUnread,
+        token
+      });
+      const incoming = data.notifications || [];
+      setNotifications((prev) => {
+        if (!append) return incoming;
+        const seen = new Set(prev.map((n) => n._id));
+        return [...prev, ...incoming.filter((n) => !seen.has(n._id))];
+      });
+      setPage(data.pagination?.page || targetPage);
+      setTotalPages(data.pagination?.pages || 1);
       updateCount(data.unreadCount || 0);
     } catch (err) {
-      setNotifications([]);
+      if (!append) setNotifications([]);
       setError(err.message || 'Failed to load notifications');
     } finally {
-      setLoading(false);
+      if (append) setLoadingMore(false);
+      else setLoading(false);
     }
   }
 
@@ -217,6 +244,26 @@ export default function NotificationsModal({
           </div>
         </div>
 
+        {/* Filter strip */}
+        <div style={{ display: 'flex', gap: '6px', padding: '8px 16px 0 16px' }}>
+          <button
+            type="button"
+            onClick={() => setUnreadOnly(false)}
+            className={!unreadOnly ? 'btn-primary' : 'btn-secondary'}
+            style={{ padding: '4px 10px', fontSize: '11px' }}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            onClick={() => setUnreadOnly(true)}
+            className={unreadOnly ? 'btn-primary' : 'btn-secondary'}
+            style={{ padding: '4px 10px', fontSize: '11px' }}
+          >
+            Unread ({unreadCount})
+          </button>
+        </div>
+
         {/* List */}
         <div className="notif-list">
           {loading && (
@@ -337,6 +384,19 @@ export default function NotificationsModal({
               </div>
               );
             })}
+          {!loading && !error && page < totalPages && (
+            <div style={{ padding: '10px', textAlign: 'center' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loadingMore}
+                onClick={() => loadNotifications({ targetPage: page + 1, append: true })}
+                style={{ fontSize: '12px', padding: '6px 14px' }}
+              >
+                {loadingMore ? 'Loading...' : 'Load older notifications'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

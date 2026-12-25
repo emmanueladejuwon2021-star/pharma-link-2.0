@@ -47,6 +47,7 @@ export default function AnnouncementsSection({ user, token }) {
   const [expandedIds, setExpandedIds] = useState({});
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [error, setError] = useState('');
@@ -252,16 +253,49 @@ export default function AnnouncementsSection({ user, token }) {
                   >
                     <Edit3 size={13} color="var(--text-muted)" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(item._id)}
-                    className="btn-icon-close"
-                    title="Delete notice"
-                    aria-label="Delete notice"
-                    data-testid={`delete-announcement-btn-${item._id}`}
-                  >
-                    <Trash2 size={13} color="#dc2626" />
-                  </button>
+                  {confirmDeleteId === item._id ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleDelete(item._id);
+                          setConfirmDeleteId(null);
+                        }}
+                        style={{
+                          padding: '2px 7px',
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          borderRadius: '4px',
+                          border: 'none',
+                          background: '#dc2626',
+                          color: '#fff',
+                          cursor: 'pointer'
+                        }}
+                        data-testid={`confirm-delete-announcement-btn-${item._id}`}
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="btn-secondary"
+                        style={{ padding: '2px 6px', fontSize: '10.5px' }}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(item._id)}
+                      className="btn-icon-close"
+                      title="Delete notice"
+                      aria-label="Delete notice"
+                      data-testid={`delete-announcement-btn-${item._id}`}
+                    >
+                      <Trash2 size={13} color="#dc2626" />
+                    </button>
+                  )}
                 </>
               )}
               <button

@@ -9,13 +9,16 @@ import {
   CheckCircle2,
   AlertCircle,
   Trash2,
+  Edit2,
   Layers
 } from 'lucide-react';
 import {
   getDepartments,
+  getAcademicSessions,
   getCurrentAcademicSession,
   getCourses,
   createCourse,
+  updateCourse,
   deleteCourse,
   createAcademicSession,
   setCurrentAcademicSession
@@ -26,6 +29,7 @@ const SEMESTERS = ['First Semester', 'Second Semester'];
 
 export default function AcademicSection({ user, token }) {
   const [departments, setDepartments] = useState([]);
+  const [sessions, setSessions] = useState([]);
   const [currentSession, setCurrentSession] = useState(null);
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,6 +45,8 @@ export default function AcademicSection({ user, token }) {
   // Admin mod states
   const isAdmin = user && user.role === 'admin';
   const [showAddCourse, setShowAddCourse] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState(null);
+  const [confirmDeleteCourseId, setConfirmDeleteCourseId] = useState(null);
   const [showSessionModal, setShowSessionModal] = useState(false);
   const [courseFormData, setCourseFormData] = useState({
     code: '',
@@ -63,9 +69,10 @@ export default function AcademicSection({ user, token }) {
       setLoading(true);
       setError(null);
 
-      const [deptRes, sessionRes, courseRes] = await Promise.all([
+      const [deptRes, sessionRes, allSessionsRes, courseRes] = await Promise.all([
         getDepartments(),
         getCurrentAcademicSession(),
+        getAcademicSessions(token).catch(() => ({ sessions: [] })),
         getCourses(token, {
           level: selectedLevel,
           department: selectedDept,
@@ -76,6 +83,7 @@ export default function AcademicSection({ user, token }) {
 
       setDepartments(deptRes.departments || []);
       setCurrentSession(sessionRes.session || null);
+      setSessions(allSessionsRes.sessions || []);
       setCourses(courseRes.courses || []);
     } catch (err) {
       setDepartments([]);
@@ -93,23 +101,47 @@ export default function AcademicSection({ user, token }) {
     }
   }, [token, selectedLevel, selectedDept, selectedSemester, searchQuery]);
 
+  const resetCourseForm = () => {
+    setEditingCourseId(null);
+    setCourseFormData({
+      code: '',
+      title: '',
+      department: 'PCH',
+      level: user?.level || '300L',
+      semester: 'First Semester',
+      units: 3,
+      description: ''
+    });
+  };
+
+  const handleStartEditCourse = (course) => {
+    setEditingCourseId(course._id);
+    setCourseFormData({
+      code: course.code || '',
+      title: course.title || '',
+      department: course.department || 'PCH',
+      level: course.level || '300L',
+      semester: course.semester || 'First Semester',
+      units: course.units || 3,
+      description: course.description || ''
+    });
+    setShowAddCourse(true);
+  };
+
   const handleCreateCourse = async (e) => {
     e.preventDefault();
     try {
       setError(null);
       setSuccessMsg(null);
-      const res = await createCourse(token, courseFormData);
-      setSuccessMsg(res.message);
+      if (editingCourseId) {
+        const res = await updateCourse(token, editingCourseId, courseFormData);
+        setSuccessMsg(res.message || `Course ${courseFormData.code} updated successfully.`);
+      } else {
+        const res = await createCourse(token, courseFormData);
+        setSuccessMsg(res.message);
+      }
       setShowAddCourse(false);
-      setCourseFormData({
-        code: '',
-        title: '',
-        department: 'PCH',
-        level: user?.level || '300L',
-        semester: 'First Semester',
-        units: 3,
-        description: ''
-      });
+      resetCourseForm();
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -120,6 +152,7 @@ export default function AcademicSection({ user, token }) {
     try {
       setError(null);
       await deleteCourse(token, courseId);
+      setConfirmDeleteCourseId(null);
       setSuccessMsg(`Course ${courseCode} deleted successfully.`);
       await loadData();
     } catch (err) {
@@ -134,6 +167,17 @@ export default function AcademicSection({ user, token }) {
       await createAcademicSession(token, newSessionData);
       setSuccessMsg(`Academic session ${newSessionData.name} activated.`);
       setShowSessionModal(false);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleActivateSession = async (session) => {
+    try {
+      setError(null);
+      await setCurrentAcademicSession(token, session._id, session.currentSemester);
+      setSuccessMsg(`Active session switched to ${session.name} (${session.currentSemester}).`);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -204,12 +248,27 @@ export default function AcademicSection({ user, token }) {
         </div>
       ) : null}
 
-      {/* Admin Add Course Form */}
+      {/* Admin Add/Edit Course Form */}
       {showAddCourse && isAdmin ? (
         <div style={{ background: 'var(--surface-muted)', border: '1px solid var(--border)', borderRadius: '10px', padding: '16px', marginBottom: '16px' }}>
-          <h4 style={{ fontSize: '14px', fontWeight: 600, marginBottom: '12px', color: 'var(--primary)' }}>
-            Register Course into BD-Pharm Curriculum
-          </h4>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+            <h4 style={{ fontSize: '14px', fontWeight: 600, margin: 0, color: 'var(--primary)' }}>
+              {editingCourseId ? 'Edit Course Details' : 'Register Course into BD-Pharm Curriculum'}
+            </h4>
+            {editingCourseId && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: '3px 8px', fontSize: '11px' }}
+                onClick={() => {
+                  resetCourseForm();
+                  setShowAddCourse(false);
+                }}
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
           <form onSubmit={handleCreateCourse} className="auth-form" data-testid="create-course-form">
             <div className="form-row">
               <div className="form-group flex-1">
@@ -301,13 +360,13 @@ export default function AcademicSection({ user, token }) {
             </div>
 
             <button type="submit" className="submit-button" data-testid="save-course-btn">
-              Save Course to BD-Pharm Catalog
+              {editingCourseId ? 'Update Course Changes' : 'Save Course to BD-Pharm Catalog'}
             </button>
           </form>
         </div>
       ) : null}
 
-      {/* Admin New Session Form */}
+      {/* Admin New Session Form & Existing Sessions Switcher */}
       {showSessionModal && isAdmin ? (
         <div style={{ background: 'var(--surface-muted)', border: '1px solid var(--border)', borderRadius: '10px', padding: '16px', marginBottom: '16px' }}>
           <h4 style={{ fontSize: '14px', fontWeight: 600, marginBottom: '12px', color: 'var(--primary)' }}>
@@ -342,6 +401,47 @@ export default function AcademicSection({ user, token }) {
               Set as Active Session
             </button>
           </form>
+
+          {sessions.length > 0 && (
+            <div style={{ marginTop: '14px', borderTop: '1px solid var(--border)', paddingTop: '10px' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                Existing Academic Sessions
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {sessions.map((sess) => (
+                  <div
+                    key={sess._id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      fontSize: '12px'
+                    }}
+                  >
+                    <span>
+                      <strong>{sess.name}</strong> &bull; {sess.currentSemester}
+                    </span>
+                    {sess.isCurrent ? (
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--primary)' }}>Active</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ padding: '3px 8px', fontSize: '11px' }}
+                        onClick={() => handleActivateSession(sess)}
+                      >
+                        Set Active
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -487,15 +587,75 @@ export default function AcademicSection({ user, token }) {
                 ) : null}
 
                 {isAdmin ? (
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-                    <button
-                      onClick={() => handleDeleteCourse(course._id, course.code)}
-                      style={{ color: 'var(--danger)', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                      title="Delete Course"
-                      data-testid={`delete-course-btn-${course.code}`}
-                    >
-                      <Trash2 size={12} /> Delete
-                    </button>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                    {confirmDeleteCourseId === course._id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourse(course._id, course.code)}
+                          style={{
+                            color: '#fff',
+                            background: 'var(--danger, #dc2626)',
+                            border: 'none',
+                            borderRadius: '5px',
+                            padding: '3px 8px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                          data-testid={`confirm-delete-course-btn-${course.code}`}
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCourseId(null)}
+                          className="btn-secondary"
+                          style={{ padding: '3px 8px', fontSize: '11px' }}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditCourse(course)}
+                          style={{
+                            color: 'var(--primary)',
+                            fontSize: '11px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer'
+                          }}
+                          title="Edit Course"
+                          data-testid={`edit-course-btn-${course.code}`}
+                        >
+                          <Edit2 size={12} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCourseId(course._id)}
+                          style={{
+                            color: 'var(--danger)',
+                            fontSize: '11px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer'
+                          }}
+                          title="Delete Course"
+                          data-testid={`delete-course-btn-${course.code}`}
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 ) : null}
               </div>

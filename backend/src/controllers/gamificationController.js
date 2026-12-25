@@ -24,11 +24,21 @@ async function getMyGamification(req, res, next) {
       earned: earnedMap.has(b.key),
       earnedAt: earnedMap.get(b.key) || null
     }));
-    const recent = await PointTransaction.find({ user: req.user._id })
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .select('action points createdAt');
-    return res.status(200).json({ success: true, totalPoints: total, badges, recent });
+    const historyLimit = Math.min(Math.max(parseInt(req.query.historyLimit, 10) || 15, 1), 50);
+    const [recent, recentTotal] = await Promise.all([
+      PointTransaction.find({ user: req.user._id })
+        .sort({ createdAt: -1 })
+        .limit(historyLimit)
+        .select('action points createdAt'),
+      PointTransaction.countDocuments({ user: req.user._id })
+    ]);
+    return res.status(200).json({
+      success: true,
+      totalPoints: total,
+      badges,
+      recent,
+      recentTotal
+    });
   } catch (error) {
     next(error);
   }

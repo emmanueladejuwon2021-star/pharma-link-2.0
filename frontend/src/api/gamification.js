@@ -8,8 +8,8 @@ function getAuthHeaders(token) {
   return headers;
 }
 
-export async function fetchMyGamification({ token } = {}) {
-  const res = await fetch(`${API_BASE}/gamification/me`, {
+export async function fetchMyGamification({ historyLimit = 15, token } = {}) {
+  const res = await fetch(`${API_BASE}/gamification/me?historyLimit=${historyLimit}`, {
     method: 'GET',
     headers: getAuthHeaders(token)
   });

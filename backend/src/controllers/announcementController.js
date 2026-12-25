@@ -115,7 +115,10 @@ async function createAnnouncement(req, res, next) {
  */
 async function getAnnouncements(req, res, next) {
   try {
-    const { category, priority, level, pinned } = req.query;
+    const { category, priority, level, pinned, q, search } = req.query;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 25, 1), 100);
+    const skip = (page - 1) * limit;
 
     const query = { isPublished: true };
 
@@ -123,17 +126,34 @@ async function getAnnouncements(req, res, next) {
     if (priority) query.priority = priority;
     if (pinned !== undefined) query.isPinned = pinned === 'true';
 
-    if (level) {
+    if (level && level !== 'All Levels') {
       query.targetLevels = { $in: ['All Levels', level] };
     }
 
-    const announcements = await Announcement.find(query)
-      .populate('author', 'fullName level role avatar verificationStatus')
-      .sort({ isPinned: -1, createdAt: -1 });
+    const term = String(q || search || '').trim().slice(0, 120);
+    if (term) {
+      const safeRegex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      query.$or = [{ title: safeRegex }, { content: safeRegex }, { category: safeRegex }];
+    }
+
+    const [announcements, total] = await Promise.all([
+      Announcement.find(query)
+        .populate('author', 'fullName level role avatar verificationStatus')
+        .sort({ isPinned: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      Announcement.countDocuments(query)
+    ]);
 
     return res.status(200).json({
       success: true,
       count: announcements.length,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit))
+      },
       announcements: announcements.map((a) => a.toSafeAnnouncement())
     });
   } catch (error) {

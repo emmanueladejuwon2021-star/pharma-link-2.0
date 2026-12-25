@@ -17,26 +17,27 @@ const ACTION_LABELS = {
 
 export function PointsBadgesWidget({ token }) {
   const [data, setData] = useState(null);
+  const [historyLimit, setHistoryLimit] = useState(15);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (nextLimit = historyLimit) => {
     if (!token) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchMyGamification({ token });
+      const res = await fetchMyGamification({ historyLimit: nextLimit, token });
       setData(res);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, historyLimit]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load(historyLimit);
+  }, [token, historyLimit]);
 
   return (
     <div className="card" data-testid="points-badges-widget">
@@ -46,7 +47,7 @@ export function PointsBadgesWidget({ token }) {
           <h3 className="card-title" style={{ margin: 0 }}>Points &amp; Badges</h3>
         </div>
         <button
-          onClick={load}
+          onClick={() => load(historyLimit)}
           className="action-btn"
           title="Refresh"
           data-testid="gamification-refresh-btn"
@@ -149,6 +150,16 @@ export function PointsBadgesWidget({ token }) {
                   </li>
                 ))}
               </ul>
+              {data.recentTotal > data.recent.length && historyLimit < 50 && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryLimit((prev) => Math.min(50, prev + 15))}
+                  className="btn-secondary"
+                  style={{ marginTop: '8px', padding: '4px 10px', fontSize: '11.5px' }}
+                >
+                  Load more activity
+                </button>
+              )}
             </div>
           )}
         </>
@@ -157,7 +168,7 @@ export function PointsBadgesWidget({ token }) {
   );
 }
 
-export default function GamificationSection({ token, user }) {
+export default function GamificationSection({ token, user, onSelectStudent = null }) {
   const [period, setPeriod] = useState('weekly');
   const [level, setLevel] = useState('');
   const [leaderboard, setLeaderboard] = useState(null);
@@ -301,7 +312,36 @@ export default function GamificationSection({ token, user }) {
                         >
                           <td style={{ padding: '8px' }}>#{entry.rank}</td>
                           <td style={{ padding: '8px' }}>
-                            {entry.fullName} {isMe ? '(You)' : ''}
+                            {onSelectStudent ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectStudent({
+                                    _id: entry.userId,
+                                    fullName: entry.fullName,
+                                    level: entry.level,
+                                    department: entry.department,
+                                    avatar: entry.avatar
+                                  })
+                                }
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  font: 'inherit',
+                                  fontWeight: isMe ? 700 : 600,
+                                  color: 'var(--primary)',
+                                  cursor: 'pointer',
+                                  textDecoration: 'underline'
+                                }}
+                              >
+                                {entry.fullName} {isMe ? '(You)' : ''}
+                              </button>
+                            ) : (
+                              <>
+                                {entry.fullName} {isMe ? '(You)' : ''}
+                              </>
+                            )}
                           </td>
                           <td style={{ padding: '8px' }}>{entry.level}</td>
                           <td style={{ padding: '8px', textAlign: 'right' }}>{entry.points}</td>

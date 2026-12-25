@@ -8,8 +8,10 @@ function getAuthHeaders(token) {
   return headers;
 }
 
-export async function fetchNotifications({ page = 1, limit = 20, token } = {}) {
-  const res = await fetch(`${API_BASE}/notifications?page=${page}&limit=${limit}`, {
+export async function fetchNotifications({ page = 1, limit = 20, unreadOnly = false, token } = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (unreadOnly) params.set('unreadOnly', 'true');
+  const res = await fetch(`${API_BASE}/notifications?${params.toString()}`, {
     method: 'GET',
     headers: getAuthHeaders(token)
   });

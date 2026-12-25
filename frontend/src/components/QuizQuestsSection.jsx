@@ -413,7 +413,7 @@ export default function QuizQuestsSection({ user, token }) {
                       </div>
                       <div className="quiz-submit-row">
                         <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                          Pass mark: {quest.passMark}%
+                          {Object.keys(questAnswers[quest._id] || {}).length}/{quest.questions.length} answered · Pass mark: {quest.passMark}%
                         </span>
                         <button
                           type="button"

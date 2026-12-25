@@ -62,9 +62,13 @@ async function getNotifications(req, res, next) {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const skip = (page - 1) * limit;
+    const unreadOnly = req.query.unreadOnly === 'true';
+
+    const listQuery = { recipient: req.user._id };
+    if (unreadOnly) listQuery.isRead = false;
 
     const [notifications, total, unreadCount] = await Promise.all([
-      Notification.find({ recipient: req.user._id })
+      Notification.find(listQuery)
         .populate('sender', 'fullName matricNumber level department avatar verificationStatus role')
         .populate('post', 'content category')
         .populate('material', 'title courseCode')
@@ -72,7 +76,7 @@ async function getNotifications(req, res, next) {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
-      Notification.countDocuments({ recipient: req.user._id }),
+      Notification.countDocuments(listQuery),
       Notification.countDocuments({ recipient: req.user._id, isRead: false })
     ]);
 

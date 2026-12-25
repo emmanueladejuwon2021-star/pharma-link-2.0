@@ -1,10 +1,11 @@
 const Post = require('../models/Post');
 const Material = require('../models/Material');
 const User = require('../models/User');
+const Course = require('../models/Course');
 
 /**
- * Global Search across Posts, Materials Vault, and Pharmacy Students
- * GET /api/search?q=...&type=all|posts|materials|students&level=...&department=...
+ * Global Search across Posts, Materials Vault, Courses, and Pharmacy Students
+ * GET /api/search?q=...&type=all|posts|materials|courses|students&level=...&department=...
  */
 async function globalSearch(req, res, next) {
   try {
@@ -23,8 +24,8 @@ async function globalSearch(req, res, next) {
       return res.status(200).json({
         success: true,
         query: '',
-        counts: { total: 0, posts: 0, materials: 0, students: 0 },
-        results: { posts: [], materials: [], students: [] }
+        counts: { total: 0, posts: 0, materials: 0, courses: 0, students: 0 },
+        results: { posts: [], materials: [], courses: [], students: [] }
       });
     }
 
@@ -38,6 +39,7 @@ async function globalSearch(req, res, next) {
     const results = {
       posts: [],
       materials: [],
+      courses: [],
       students: []
     };
 
@@ -88,7 +90,26 @@ async function globalSearch(req, res, next) {
         .limit(parsedLimit);
     }
 
-    // 3. Search Pharmacy Students Directory
+    // 3. Search Academic Courses
+    if (type === 'all' || type === 'courses') {
+      const courseFilter = {
+        isActive: { $ne: false },
+        $or: [
+          { code: safeRegex },
+          { title: safeRegex },
+          { description: safeRegex }
+        ]
+      };
+
+      if (level) courseFilter.level = level;
+      if (department) courseFilter.department = department.toUpperCase();
+
+      results.courses = await Course.find(courseFilter)
+        .sort({ code: 1 })
+        .limit(parsedLimit);
+    }
+
+    // 4. Search Pharmacy Students Directory
     if (type === 'all' || type === 'students') {
       const studentFilter = {
         isSuspended: { $ne: true },
@@ -111,8 +132,9 @@ async function globalSearch(req, res, next) {
     const counts = {
       posts: results.posts.length,
       materials: results.materials.length,
+      courses: results.courses.length,
       students: results.students.length,
-      total: results.posts.length + results.materials.length + results.students.length
+      total: results.posts.length + results.materials.length + results.courses.length + results.students.length
     };
 
     return res.status(200).json({

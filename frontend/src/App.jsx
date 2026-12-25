@@ -731,7 +731,9 @@ export default function App() {
               {activeView === 'pans' && <AnnouncementsSection user={user} token={token} />}
 
               {/* Points, Badges & Leaderboards (EPIC-018 & EPIC-021) */}
-              {activeView === 'gamification' && <GamificationSection token={token} user={user} />}
+              {activeView === 'gamification' && (
+                <GamificationSection token={token} user={user} onSelectStudent={openPeerProfile} />
+              )}
 
               {/* Daily Dose Quizzes & Side Quests (EPIC-019 & EPIC-020) */}
               {activeView === 'quizzes' && <QuizQuestsSection user={user} token={token} />}
@@ -835,6 +837,7 @@ export default function App() {
         user={user}
         onSelectPost={(post) => openPostInFeed(post?._id)}
         onSelectMaterial={() => setActiveView('vault')}
+        onSelectCourse={() => setActiveView('academic')}
         onSelectStudent={(stu) => openPeerProfile(stu)}
       />
 

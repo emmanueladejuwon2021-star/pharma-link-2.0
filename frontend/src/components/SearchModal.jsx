@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Search, X, MessageSquare, BookOpen, Users, Loader2, ShieldAlert } from 'lucide-react';
+import { Search, X, MessageSquare, BookOpen, Users, GraduationCap, Loader2, ShieldAlert } from 'lucide-react';
 import { searchAll } from '../api/search';
+
+const SEARCH_LEVELS = ['', '200L', '300L', '400L', '500L'];
+const SEARCH_DEPTS = ['', 'PCH', 'PHC', 'PCG', 'CPH', 'PMI'];
 
 export default function SearchModal({
   isOpen,
@@ -9,22 +12,36 @@ export default function SearchModal({
   user,
   onSelectPost,
   onSelectMaterial,
-  onSelectStudent
+  onSelectStudent,
+  onSelectCourse
 }) {
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState('all');
+  const [levelFilter, setLevelFilter] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState({ posts: [], materials: [], students: [] });
-  const [counts, setCounts] = useState({ total: 0, posts: 0, materials: 0, students: 0 });
+  const [results, setResults] = useState({ posts: [], materials: [], courses: [], students: [] });
+  const [counts, setCounts] = useState({ total: 0, posts: 0, materials: 0, courses: 0, students: 0 });
   const [error, setError] = useState('');
 
   const isVerified = user?.verificationStatus === 'verified';
 
   useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
     if (!isOpen) {
       setQuery('');
-      setResults({ posts: [], materials: [], students: [] });
-      setCounts({ total: 0, posts: 0, materials: 0, students: 0 });
+      setLevelFilter('');
+      setDeptFilter('');
+      setResults({ posts: [], materials: [], courses: [], students: [] });
+      setCounts({ total: 0, posts: 0, materials: 0, courses: 0, students: 0 });
       setError('');
       return;
     }
@@ -33,25 +50,30 @@ export default function SearchModal({
       if (query.trim()) {
         executeSearch();
       } else {
-        setResults({ posts: [], materials: [], students: [] });
-        setCounts({ total: 0, posts: 0, materials: 0, students: 0 });
+        setResults({ posts: [], materials: [], courses: [], students: [] });
+        setCounts({ total: 0, posts: 0, materials: 0, courses: 0, students: 0 });
       }
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [query, activeTab, isOpen]);
+  }, [query, activeTab, levelFilter, deptFilter, isOpen]);
 
   async function executeSearch() {
     if (!token) return;
     try {
       setLoading(true);
       setError('');
-      const data = await searchAll(query, { type: activeTab, token });
-      setResults(data.results || { posts: [], materials: [], students: [] });
-      setCounts(data.counts || { total: 0, posts: 0, materials: 0, students: 0 });
+      const data = await searchAll(query, {
+        type: activeTab,
+        level: levelFilter || undefined,
+        department: deptFilter || undefined,
+        token
+      });
+      setResults(data.results || { posts: [], materials: [], courses: [], students: [] });
+      setCounts(data.counts || { total: 0, posts: 0, materials: 0, courses: 0, students: 0 });
     } catch (err) {
-      setResults({ posts: [], materials: [], students: [] });
-      setCounts({ total: 0, posts: 0, materials: 0, students: 0 });
+      setResults({ posts: [], materials: [], courses: [], students: [] });
+      setCounts({ total: 0, posts: 0, materials: 0, courses: 0, students: 0 });
       setError(err.message || 'Search failed. Please try again.');
     } finally {
       setLoading(false);
@@ -77,7 +99,7 @@ export default function SearchModal({
             data-testid="global-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search discussions, materials vault, or pharmacy students..."
+            placeholder="Search discussions, materials vault, courses, or students..."
             className="search-input-field"
             autoFocus
           />
@@ -118,13 +140,13 @@ export default function SearchModal({
         )}
 
         {/* Category Tabs */}
-        <div className="search-tabs-row">
+        <div className="search-tabs-row" style={{ flexWrap: 'wrap', gap: '4px' }}>
           <button
             onClick={() => setActiveTab('all')}
             className={`search-tab-btn ${activeTab === 'all' ? 'active' : ''}`}
             data-testid="search-tab-all"
           >
-            All Results ({counts.total})
+            All ({counts.total})
           </button>
           <button
             onClick={() => setActiveTab('posts')}
@@ -138,7 +160,14 @@ export default function SearchModal({
             className={`search-tab-btn ${activeTab === 'materials' ? 'active' : ''}`}
             data-testid="search-tab-materials"
           >
-            Vault Materials ({counts.materials})
+            Vault ({counts.materials})
+          </button>
+          <button
+            onClick={() => setActiveTab('courses')}
+            className={`search-tab-btn ${activeTab === 'courses' ? 'active' : ''}`}
+            data-testid="search-tab-courses"
+          >
+            Courses ({counts.courses || 0})
           </button>
           <button
             onClick={() => setActiveTab('students')}
@@ -147,6 +176,60 @@ export default function SearchModal({
           >
             Students ({counts.students})
           </button>
+        </div>
+
+        {/* Level & Department Filters */}
+        <div style={{ display: 'flex', gap: '8px', padding: '0 16px 8px 16px', flexWrap: 'wrap' }}>
+          <select
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            aria-label="Filter by level"
+            style={{
+              padding: '4px 8px',
+              fontSize: '11.5px',
+              borderRadius: '6px',
+              border: '1px solid var(--border)',
+              background: 'var(--input-bg, var(--surface))',
+              color: 'var(--text-main)'
+            }}
+          >
+            {SEARCH_LEVELS.map((lvl) => (
+              <option key={lvl || 'all'} value={lvl}>
+                {lvl || 'All Levels'}
+              </option>
+            ))}
+          </select>
+          <select
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            aria-label="Filter by department"
+            style={{
+              padding: '4px 8px',
+              fontSize: '11.5px',
+              borderRadius: '6px',
+              border: '1px solid var(--border)',
+              background: 'var(--input-bg, var(--surface))',
+              color: 'var(--text-main)'
+            }}
+          >
+            {SEARCH_DEPTS.map((dept) => (
+              <option key={dept || 'all'} value={dept}>
+                {dept || 'All Departments'}
+              </option>
+            ))}
+          </select>
+          {(levelFilter || deptFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setLevelFilter('');
+                setDeptFilter('');
+              }}
+              style={{ fontSize: '11px', color: 'var(--primary)', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer' }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
 
         {/* Results List */}
@@ -286,6 +369,46 @@ export default function SearchModal({
                     </div>
                     <span style={{ fontSize: '11px', color: 'var(--primary, #047857)', fontWeight: 700, flexShrink: 0 }}>
                       {mat.downloadsCount || 0} downloads
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Courses Results */}
+          {(activeTab === 'all' || activeTab === 'courses') && (results.courses || []).length > 0 && (
+            <div>
+              <div className="search-group-title">
+                <GraduationCap size={13} /> Courses ({results.courses.length})
+              </div>
+              <div>
+                {results.courses.map((course) => (
+                  <div
+                    key={course._id}
+                    onClick={() => {
+                      if (onSelectCourse) onSelectCourse(course);
+                      onClose();
+                    }}
+                    className="search-result-card"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                    data-testid={`search-result-course-${course._id}`}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontWeight: 700, fontSize: '12px', color: 'var(--primary, #047857)' }}>
+                          {course.code}
+                        </span>
+                        <span style={{ fontWeight: 600, fontSize: '12px', color: 'var(--text-main)' }}>
+                          {course.title}
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                        {course.department} &bull; {course.level} &bull; {course.semester}
+                      </p>
+                    </div>
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600, flexShrink: 0 }}>
+                      {course.units} Units
                     </span>
                   </div>
                 ))}
