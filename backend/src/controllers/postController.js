@@ -531,7 +531,11 @@ async function updatePost(req, res, next) {
       });
     }
 
-    const { title, content, category, level, department, courseCode, tags } = req.body;
+    const { title, content, category, level, department, courseCode, tags, media } = req.body;
+
+    if (media !== undefined) {
+      post.media = sanitizePostMedia(media);
+    }
 
     if (content !== undefined) {
       if (typeof content !== 'string' || content.trim().length < 3) {

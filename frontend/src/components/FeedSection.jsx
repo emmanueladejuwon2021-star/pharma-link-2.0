@@ -125,6 +125,12 @@ export default function FeedSection({
   });
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editMedia, setEditMedia] = useState([]);
+  const [uploadingEditMedia, setUploadingEditMedia] = useState(false);
+  const editMediaInputRef = useRef(null);
+  const [lightboxMedia, setLightboxMedia] = useState(null);
+  const [bookmarksVisibleCount, setBookmarksVisibleCount] = useState(10);
+  const [hasNewPosts, setHasNewPosts] = useState(false);
 
   // Pagination state
   const [page, setPage] = useState(1);
@@ -456,6 +462,97 @@ export default function FeedSection({
       });
   };
 
+  const handlePickEditMedia = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setEditError('');
+    setUploadingEditMedia(true);
+    try {
+      const remaining = Math.max(0, 4 - editMedia.length);
+      if (remaining === 0) {
+        setEditError('You can attach up to 4 photos or videos per post.');
+        return;
+      }
+      const currentBytes = editMedia.reduce((sum, m) => sum + (Number(m?.size) || 0), 0);
+      let runningBytes = currentBytes;
+      const processed = [];
+      for (const file of files.slice(0, remaining)) {
+        const item = await processPostMediaFile(file);
+        const itemSize = Number(item?.size) || 0;
+        if (runningBytes + itemSize > MAX_TOTAL_MEDIA_BYTES) {
+          throw new Error(
+            'Combined media size exceeds 3.1 MB. Please remove a large file or upload fewer photos/videos at once.'
+          );
+        }
+        runningBytes += itemSize;
+        processed.push(item);
+      }
+      setEditMedia((prev) => [...prev, ...processed].slice(0, 4));
+    } catch (err) {
+      setEditError(err.message || 'Could not attach media file.');
+    } finally {
+      setUploadingEditMedia(false);
+    }
+  };
+
+  // Honest view tracking via IntersectionObserver when a post is actually visible on screen
+  useEffect(() => {
+    if (!token || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+            const postId = entry.target.getAttribute('data-observe-post-id');
+            if (postId) trackHonestPostView(postId);
+          }
+        });
+      },
+      { threshold: 0.5 }
+    );
+    const nodes = document.querySelectorAll('[data-observe-post-id]');
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [token, posts.length, activeView]);
+
+  // Lightweight background check for new posts (shows "New posts available" pill banner)
+  useEffect(() => {
+    if (!token || activeView !== 'feed' || selectedPostId) {
+      setHasNewPosts(false);
+      return undefined;
+    }
+    const checkLatest = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const topId = posts.find((p) => !p.isPinned)?._id || posts[0]?._id;
+      if (!topId) return;
+      fetchFeed(token, { page: 1, limit: 1, sort: 'newest' })
+        .then((data) => {
+          const newest = (data?.posts || [])[0];
+          if (newest && String(newest._id) !== String(topId) && !posts.some((p) => String(p._id) === String(newest._id))) {
+            setHasNewPosts(true);
+          }
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(checkLatest, 30000);
+    return () => clearInterval(timer);
+  }, [token, activeView, selectedPostId, posts]);
+
+  // Close image lightbox on Escape key
+  useEffect(() => {
+    if (!lightboxMedia) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setLightboxMedia(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxMedia]);
+
+  // Reset bookmark pagination when switching view or filters
+  useEffect(() => {
+    setBookmarksVisibleCount(10);
+  }, [activeView, selectedLevel, selectedCategory, selectedDepartment, courseFilter, activeTag, searchQuery]);
+
   const handleDeletePost = async (postId) => {
     try {
       await deletePost(token, postId);
@@ -504,6 +601,7 @@ export default function FeedSection({
       courseCode: post.courseCode || '',
       tags: Array.isArray(post.tags) ? post.tags.join(', ') : ''
     });
+    setEditMedia(Array.isArray(post.media) ? post.media : []);
     setEditError('');
   };
 
@@ -524,7 +622,8 @@ export default function FeedSection({
       level: editForm.level,
       department: editForm.department || null,
       courseCode: editForm.courseCode.trim() || null,
-      tags: parsedTags
+      tags: parsedTags,
+      media: editMedia
     };
     try {
       setSavingEdit(true);
@@ -1225,8 +1324,54 @@ export default function FeedSection({
               </div>
             </div>
 
+            {postMedia.length > 0 && (
+              <div className="x-post-media-grid" style={{ marginBottom: '10px' }}>
+                {postMedia.map((m, idx) => (
+                  <div key={idx} style={{ position: 'relative' }}>
+                    {m.type === 'video' ? (
+                      <video src={m.url} controls playsInline preload="metadata" className="x-post-media-item" />
+                    ) : (
+                      <img src={m.url} alt={m.name || 'Attachment preview'} className="x-post-media-item" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPostMedia((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove media"
+                      style={{
+                        position: 'absolute',
+                        top: '6px',
+                        right: '6px',
+                        background: 'rgba(15,23,42,0.72)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '999px',
+                        width: '22px',
+                        height: '22px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => mediaInputRef.current?.click()}
+                  disabled={uploadingMedia || postMedia.length >= 4}
+                  data-testid="modal-attach-post-media-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <ImageIcon size={14} /> <Film size={14} /> {uploadingMedia ? 'Adding...' : 'Photo / Video'}
+                </button>
                 <input
                   type="text"
                   placeholder="Additional tags separated by commas"
@@ -1467,10 +1612,32 @@ export default function FeedSection({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} data-testid="feed-list">
-          {posts.map((post) => (
+          {hasNewPosts && activeView === 'feed' && !selectedPostId && (
+            <button
+              type="button"
+              onClick={() => {
+                setHasNewPosts(false);
+                loadFeed(1, false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              data-testid="new-posts-banner"
+              className="btn-primary btn-sm"
+              style={{
+                alignSelf: 'center',
+                borderRadius: '999px',
+                padding: '7px 16px',
+                marginBottom: '6px',
+                boxShadow: '0 4px 14px rgba(4, 120, 87, 0.28)'
+              }}
+            >
+              ↑ New posts available — Tap to refresh
+            </button>
+          )}
+          {(activeView === 'bookmarks' ? posts.slice(0, bookmarksVisibleCount) : posts).map((post) => (
             <div
               key={post._id}
               className={`feed-post-card ${post.isPinned ? 'pinned' : ''}`}
+              data-observe-post-id={post._id}
               data-testid={`post-card-${post._id}`}
             >
               {/* Pinned announcement banner */}
@@ -1709,7 +1876,11 @@ export default function FeedSection({
                         src={m.url}
                         alt={m.name || 'Post attachment'}
                         className="x-post-media-item"
-                        onClick={() => trackHonestPostView(post._id)}
+                        style={{ cursor: 'zoom-in' }}
+                        onClick={() => {
+                          trackHonestPostView(post._id);
+                          setLightboxMedia(m);
+                        }}
                       />
                     )
                   )}
@@ -2161,6 +2332,18 @@ export default function FeedSection({
               )}
             </div>
           ))}
+          {!selectedPostId && activeView === 'bookmarks' && posts.length > bookmarksVisibleCount && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setBookmarksVisibleCount((c) => c + 10)}
+                data-testid="load-more-bookmarks-btn"
+              >
+                Load More Bookmarks ({posts.length - bookmarksVisibleCount} left)
+              </button>
+            </div>
+          )}
           {!selectedPostId && activeView !== 'bookmarks' && page < totalPages && (
             <div style={{ textAlign: 'center', marginTop: '6px' }}>
               <button
@@ -2301,6 +2484,61 @@ export default function FeedSection({
               style={{ width: '100%', padding: '6px 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text-main)', marginBottom: '10px' }}
               data-testid="edit-tags-input"
             />
+            {editMedia.length > 0 && (
+              <div className="x-post-media-grid" style={{ marginBottom: '10px' }}>
+                {editMedia.map((m, idx) => (
+                  <div key={idx} style={{ position: 'relative' }}>
+                    {m.type === 'video' ? (
+                      <video src={m.url} controls playsInline preload="metadata" className="x-post-media-item" />
+                    ) : (
+                      <img src={m.url} alt={m.name || 'Post media'} className="x-post-media-item" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditMedia((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove media"
+                      style={{
+                        position: 'absolute',
+                        top: '6px',
+                        right: '6px',
+                        background: 'rgba(15,23,42,0.72)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '999px',
+                        width: '22px',
+                        height: '22px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ marginBottom: '10px' }}>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => editMediaInputRef.current?.click()}
+                disabled={uploadingEditMedia || editMedia.length >= 4}
+                data-testid="edit-attach-media-btn"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              >
+                <ImageIcon size={14} /> <Film size={14} /> {uploadingEditMedia ? 'Adding...' : 'Add Photo / Video'}
+              </button>
+              <input
+                ref={editMediaInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                multiple
+                onChange={handlePickEditMedia}
+                style={{ display: 'none' }}
+              />
+            </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                 {editContent.trim().length < 3 ? 'Minimum 3 characters required' : `${editContent.trim().length}/3000`}
@@ -2330,6 +2568,47 @@ export default function FeedSection({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {lightboxMedia && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full screen photo preview"
+          data-testid="feed-image-lightbox"
+          onClick={() => setLightboxMedia(null)}
+          style={{ zIndex: 1200, background: 'rgba(15, 23, 42, 0.92)' }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxMedia(null)}
+            aria-label="Close photo preview"
+            style={{
+              position: 'fixed',
+              top: '16px',
+              right: '16px',
+              width: '36px',
+              height: '36px',
+              borderRadius: '999px',
+              border: 'none',
+              background: 'rgba(255,255,255,0.18)',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer'
+            }}
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxMedia.url}
+            alt={lightboxMedia.name || 'Full size preview'}
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '94vw', maxHeight: '88vh', borderRadius: '10px', objectFit: 'contain' }}
+          />
         </div>
       )}
 
