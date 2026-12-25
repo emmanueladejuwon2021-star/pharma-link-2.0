@@ -465,7 +465,7 @@ async function requestPasswordReset(req, res, next) {
           user: matchedUser._id,
           category: 'account',
           subject: 'Password Reset Request',
-          description: `Password reset requested for ${matchedUser.fullName || 'student'} (${matchedUser.email || matchedUser.matricNumber}).${note ? ` Student note: ${note}` : ''}`,
+          message: `Password reset requested for ${matchedUser.fullName || 'student'} (${matchedUser.email || matchedUser.matricNumber}).${note ? ` Student note: ${note}` : ''}`,
           status: 'open',
           priority: 'high'
         });

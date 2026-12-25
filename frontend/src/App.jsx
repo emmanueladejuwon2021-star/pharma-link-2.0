@@ -27,6 +27,7 @@ import AnnouncementsSection from './components/AnnouncementsSection';
 import AdminConsole from './components/AdminConsole';
 import AdminAccessModal from './components/AdminAccessModal';
 import AdminInviteScreen from './components/AdminInviteScreen';
+import ResetPasswordScreen from './components/ResetPasswordScreen';
 import WaitingListScreen from './components/WaitingListScreen';
 import MessagesSection from './components/MessagesSection';
 import SearchModal from './components/SearchModal';
@@ -69,6 +70,16 @@ export default function App() {
     } catch (_) {}
     return null;
   });
+  const [passwordResetToken, setPasswordResetToken] = useState(() => {
+    try {
+      const m = window.location.hash.match(/^#reset-password=([A-Za-z0-9_-]+)$/);
+      if (m) {
+        window.history.replaceState(null, '', '#home');
+        return decodeURIComponent(m[1]);
+      }
+    } catch (_) {}
+    return null;
+  });
 
   useEffect(() => {
     const applyHashRoute = (hashValue) => {
@@ -77,6 +88,12 @@ export default function App() {
         const inviteMatch = h.match(/^#admin-invite=([A-Za-z0-9_-]+)$/);
         if (inviteMatch) {
           setAdminInviteToken(inviteMatch[1]);
+          window.history.replaceState(null, '', '#home');
+          return;
+        }
+        const resetMatch = h.match(/^#reset-password=([A-Za-z0-9_-]+)$/);
+        if (resetMatch) {
+          setPasswordResetToken(decodeURIComponent(resetMatch[1]));
           window.history.replaceState(null, '', '#home');
           return;
         }
@@ -604,6 +621,14 @@ export default function App() {
                 setActiveView('admin');
               }}
               onClose={() => setAdminInviteToken(null)}
+            />
+          ) : passwordResetToken ? (
+            <ResetPasswordScreen
+              resetToken={passwordResetToken}
+              onDone={() => {
+                setPasswordResetToken(null);
+                handleLogout();
+              }}
             />
           ) : adminPreviewMode && !isStaff ? (
             <AdminConsole

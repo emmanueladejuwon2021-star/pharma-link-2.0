@@ -28,7 +28,8 @@ const TABLES = [
   'post_views',
   'conversations',
   'messages',
-  'push_subscriptions'
+  'push_subscriptions',
+  'password_resets'
 ];
 
 async function dropLegacyIncompatibleTables(db) {

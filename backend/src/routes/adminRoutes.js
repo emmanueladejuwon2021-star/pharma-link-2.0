@@ -42,6 +42,11 @@ router.post('/invites/:id/revoke', requireAuth, requireRole('admin'), revokeInvi
 router.get('/invites/validate/:token', authLimiter, validateInvite);
 router.post('/invites/redeem', authLimiter, redeemInvite);
 
+const { createPasswordResetLink } = require('../controllers/passwordResetController');
+
+// One-time Password Reset Links (WhatsApp-ready)
+router.post('/password-resets', requireAuth, requireRole('admin'), createPasswordResetLink);
+
 // Audit logs & targeted broadcast
 router.get('/audit-logs', requireAuth, requireRole('admin', 'moderator'), getAuditLogs);
 router.post('/broadcast', requireAuth, requireRole('admin'), sendBroadcast);

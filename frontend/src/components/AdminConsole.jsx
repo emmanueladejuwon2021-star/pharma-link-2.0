@@ -202,6 +202,8 @@ export default function AdminConsole({
   const [ticketStatusFilter, setTicketStatusFilter] = useState('all');
   const [ticketReplies, setTicketReplies] = useState({});
   const [editingTicketIds, setEditingTicketIds] = useState([]);
+  const [resetLinks, setResetLinks] = useState({});
+  const [copiedResetId, setCopiedResetId] = useState(null);
 
   // Academic Session & Courses State
   const [sessions, setSessions] = useState([]);
@@ -560,6 +562,43 @@ export default function AdminConsole({
       setSuccessMsg(`Ticket marked as ${status.replace('_', ' ')}.`);
     } catch (err) {
       setError(err.message || 'Failed to update ticket.');
+    } finally {
+      setProcessingId(null);
+    }
+  }
+
+  async function handleGenerateResetLink(ticket) {
+    const userId = ticket?.user?._id || ticket?.user;
+    if (!userId) {
+      setError('This ticket is not linked to a student account.');
+      return;
+    }
+    try {
+      setProcessingId(ticket._id);
+      setError('');
+      const res = await fetch('/api/admin/password-resets', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ userId, ticketId: ticket._id })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to generate reset link.');
+      }
+      setResetLinks((prev) => ({
+        ...prev,
+        [ticket._id]: {
+          resetUrl: data.resetUrl,
+          expiresAt: data.expiresAt,
+          whatsappMessage: data.whatsappMessage
+        }
+      }));
+      setSuccessMsg('One-time password reset link generated (expires in 1 hour).');
+    } catch (err) {
+      setError(err.message || 'Could not generate reset link.');
     } finally {
       setProcessingId(null);
     }
@@ -1621,6 +1660,55 @@ export default function AdminConsole({
                       </div>
 
                       <p className="admin-row-body">{t.message}</p>
+
+                      {isAdmin &&
+                        (t.category === 'account' || /password\s*reset/i.test(t.subject || '')) &&
+                        (t.user?._id || t.user) && (
+                          <div style={{ margin: '8px 0 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                disabled={processingId === t._id}
+                                onClick={() => handleGenerateResetLink(t)}
+                                data-testid={`generate-reset-link-${t._id}`}
+                              >
+                                {resetLinks[t._id] ? 'Regenerate Reset Link' : 'Generate 1-Time Reset Link'}
+                              </button>
+                              {resetLinks[t._id] && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-sm"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(resetLinks[t._id].resetUrl).catch(() => {});
+                                      setCopiedResetId(t._id);
+                                      setTimeout(() => setCopiedResetId((id) => (id === t._id ? null : id)), 2000);
+                                    }}
+                                  >
+                                    {copiedResetId === t._id ? 'Copied!' : 'Copy Link'}
+                                  </button>
+                                  <a
+                                    href={`https://wa.me/?text=${encodeURIComponent(resetLinks[t._id].whatsappMessage)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-primary btn-sm"
+                                    style={{ textDecoration: 'none' }}
+                                  >
+                                    Send on WhatsApp
+                                  </a>
+                                </>
+                              )}
+                            </div>
+                            {resetLinks[t._id] && (
+                              <small style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>
+                                Single-use link expires at{' '}
+                                {new Date(resetLinks[t._id].expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+                                Confirm the student&apos;s identity before sending.
+                              </small>
+                            )}
+                          </div>
+                        )}
 
                       {!showComposer ? (
                         <div className="admin-ticket-reply-box">
