@@ -43,6 +43,17 @@ export async function togglePinAnnouncement(id, { token } = {}) {
   return data;
 }
 
+export async function updateAnnouncement(id, payload, { token } = {}) {
+  const res = await fetch(`${API_BASE}/announcements/${id}`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to update announcement');
+  return data;
+}
+
 export async function deleteAnnouncement(id, { token } = {}) {
   const res = await fetch(`${API_BASE}/announcements/${id}`, {
     method: 'DELETE',

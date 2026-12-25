@@ -167,6 +167,15 @@ async function getOrCreateConversation(req, res, next) {
       });
     }
 
+    const meBlocked = Array.isArray(me.blockedUsers) ? me.blockedUsers.map(String) : [];
+    const peerBlocked = Array.isArray(peer.blockedUsers) ? peer.blockedUsers.map(String) : [];
+    if (meBlocked.includes(String(peer._id)) || peerBlocked.includes(meId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Direct messaging is unavailable between these accounts.'
+      });
+    }
+
     const dmKey = buildConversationKey(meId, recipientId);
     let conv = await Conversation.findOne({ dmKey });
 
@@ -310,6 +319,15 @@ async function sendMessage(req, res, next) {
     const peer = await User.findById(peerId);
     if (!peer || peer.isSuspended) {
       return res.status(404).json({ success: false, message: 'Recipient is unavailable.' });
+    }
+
+    const meBlocked = Array.isArray(me.blockedUsers) ? me.blockedUsers.map(String) : [];
+    const peerBlocked = Array.isArray(peer.blockedUsers) ? peer.blockedUsers.map(String) : [];
+    if (meBlocked.includes(String(peer._id)) || peerBlocked.includes(meId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot send messages because one of you has blocked the other.'
+      });
     }
 
     const now = new Date();

@@ -245,10 +245,69 @@ async function deleteAnnouncement(req, res, next) {
   }
 }
 
+/**
+ * Edit an announcement (author or admin)
+ * PATCH /api/announcements/:id
+ */
+async function updateAnnouncement(req, res, next) {
+  try {
+    const { id } = req.params;
+    const user = req.user;
+
+    const announcement = await Announcement.findById(id);
+    if (!announcement || announcement.isPublished === false) {
+      return res.status(404).json({
+        success: false,
+        message: 'Announcement not found.'
+      });
+    }
+
+    if (announcement.author.toString() !== user._id.toString() && user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to edit this announcement.'
+      });
+    }
+
+    const { title, content, category, priority } = req.body || {};
+    if (typeof title === 'string') {
+      const trimmedTitle = title.trim();
+      if (trimmedTitle.length < 3 || trimmedTitle.length > 150) {
+        return res.status(400).json({ success: false, message: 'Title must be between 3 and 150 characters.' });
+      }
+      announcement.title = trimmedTitle;
+    }
+    if (typeof content === 'string') {
+      const trimmedContent = content.trim();
+      if (trimmedContent.length < 5) {
+        return res.status(400).json({ success: false, message: 'Announcement content must be at least 5 characters.' });
+      }
+      announcement.content = trimmedContent;
+    }
+    if (typeof category === 'string' && category.trim()) {
+      announcement.category = category.trim();
+    }
+    if (typeof priority === 'string' && ['normal', 'important', 'urgent'].includes(priority)) {
+      announcement.priority = priority;
+    }
+
+    await announcement.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Announcement updated.',
+      announcement: announcement.toSafeAnnouncement()
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   createAnnouncement,
   getAnnouncements,
   getAnnouncementById,
+  updateAnnouncement,
   togglePinAnnouncement,
   deleteAnnouncement
 };

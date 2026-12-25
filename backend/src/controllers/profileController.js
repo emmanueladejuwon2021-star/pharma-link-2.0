@@ -312,10 +312,131 @@ async function getUserPosts(req, res, next) {
   }
 }
 
+/**
+ * Toggle block on another user
+ * POST /api/profile/:id/block
+ */
+async function toggleBlockUser(req, res, next) {
+  try {
+    const me = await User.findById(req.user._id);
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId || targetId === String(me._id)) {
+      return res.status(400).json({ success: false, message: 'You cannot block yourself.' });
+    }
+    const target = await User.findById(targetId);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    const blocked = Array.isArray(me.blockedUsers) ? me.blockedUsers.map(String) : [];
+    const idx = blocked.indexOf(targetId);
+    let isBlocked = false;
+    if (idx >= 0) {
+      blocked.splice(idx, 1);
+      isBlocked = false;
+    } else {
+      blocked.push(targetId);
+      isBlocked = true;
+      // Remove any mutual follows when blocking
+      try {
+        const Follow = require('../models/Follow');
+        await Promise.all([
+          Follow.findOneAndDelete({ follower: me._id, following: targetId }),
+          Follow.findOneAndDelete({ follower: targetId, following: me._id })
+        ]);
+      } catch (_) {}
+    }
+    me.blockedUsers = blocked;
+    await me.save({ validateBeforeSave: false });
+
+    return res.status(200).json({
+      success: true,
+      blocked: isBlocked,
+      message: isBlocked ? `Blocked ${target.fullName}.` : `Unblocked ${target.fullName}.`
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Toggle mute on another user
+ * POST /api/profile/:id/mute
+ */
+async function toggleMuteUser(req, res, next) {
+  try {
+    const me = await User.findById(req.user._id);
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId || targetId === String(me._id)) {
+      return res.status(400).json({ success: false, message: 'You cannot mute yourself.' });
+    }
+    const target = await User.findById(targetId);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    const muted = Array.isArray(me.mutedUsers) ? me.mutedUsers.map(String) : [];
+    const idx = muted.indexOf(targetId);
+    let isMuted = false;
+    if (idx >= 0) {
+      muted.splice(idx, 1);
+      isMuted = false;
+    } else {
+      muted.push(targetId);
+      isMuted = true;
+    }
+    me.mutedUsers = muted;
+    await me.save({ validateBeforeSave: false });
+
+    return res.status(200).json({
+      success: true,
+      muted: isMuted,
+      message: isMuted ? `Muted ${target.fullName}. Their posts will be hidden from your feed.` : `Unmuted ${target.fullName}.`
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * List current user's blocked and muted accounts
+ * GET /api/profile/safety/list
+ */
+async function getSafetyList(req, res, next) {
+  try {
+    const me = await User.findById(req.user._id);
+    const blockedIds = Array.isArray(me?.blockedUsers) ? me.blockedUsers.map(String) : [];
+    const mutedIds = Array.isArray(me?.mutedUsers) ? me.mutedUsers.map(String) : [];
+
+    const [blockedDocs, mutedDocs] = await Promise.all([
+      blockedIds.length ? User.find({ _id: { $in: blockedIds } }) : [],
+      mutedIds.length ? User.find({ _id: { $in: mutedIds } }) : []
+    ]);
+
+    const format = (u) => ({
+      _id: u._id,
+      fullName: u.fullName || 'Student',
+      level: u.level || '',
+      avatar: u.avatar || ''
+    });
+
+    return res.status(200).json({
+      success: true,
+      blocked: (blockedDocs || []).map(format),
+      muted: (mutedDocs || []).map(format)
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getMyProfile,
   updateMyProfile,
   getUserProfile,
   getUserPosts,
-  listStudentDirectory
+  listStudentDirectory,
+  toggleBlockUser,
+  toggleMuteUser,
+  getSafetyList
 };

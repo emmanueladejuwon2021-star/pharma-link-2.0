@@ -249,6 +249,15 @@ async function getFeed(req, res, next) {
     const skip = (pageNum - 1) * limitNum;
 
     const query = { isDeleted: false };
+    const hiddenAuthors = Array.from(
+      new Set([
+        ...(Array.isArray(req.user?.blockedUsers) ? req.user.blockedUsers.map(String) : []),
+        ...(Array.isArray(req.user?.mutedUsers) ? req.user.mutedUsers.map(String) : [])
+      ])
+    );
+    if (hiddenAuthors.length > 0) {
+      query.author = { $nin: hiddenAuthors };
+    }
     const andConditions = [];
 
     // Following-only feed filter (includes posts authored OR re-linked by followed peers)

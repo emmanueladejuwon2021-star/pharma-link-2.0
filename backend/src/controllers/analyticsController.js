@@ -177,7 +177,7 @@ exports.exportCsv = async (req, res, next) => {
       });
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="pharmalink-${dataset}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="bdpharm-${dataset}.csv"`);
     res.send(toCsv(rows));
   } catch (e) {
     next(e);

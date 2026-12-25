@@ -159,7 +159,6 @@ export default function App() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isAdminAccessOpen, setIsAdminAccessOpen] = useState(false);
-  const [adminPreviewMode, setAdminPreviewMode] = useState(false);
   const [selectedPeer, setSelectedPeer] = useState(null);
   const [chatTargetPeer, setChatTargetPeer] = useState(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
@@ -281,7 +280,6 @@ export default function App() {
     localStorage.removeItem('pharmalink_user');
     setToken(null);
     setUser(null);
-    setAdminPreviewMode(false);
     setActiveView('feed');
   };
 
@@ -303,8 +301,7 @@ export default function App() {
     if (adminTapCountRef.current >= 7) {
       adminTapCountRef.current = 0;
       if (isStaff) {
-        setAdminPreviewMode(false);
-        setActiveView('admin');
+            setActiveView('admin');
       } else {
         setIsAdminAccessOpen(true);
       }
@@ -319,7 +316,6 @@ export default function App() {
 
   const handleAdminAuthSuccess = (newToken, newUser) => {
     handleAuthSuccess(newToken, newUser);
-    setAdminPreviewMode(false);
     setActiveView('admin');
   };
 
@@ -617,7 +613,6 @@ export default function App() {
               onAuthSuccess={(newToken, newUser) => {
                 setAdminInviteToken(null);
                 handleAuthSuccess(newToken, newUser);
-                setAdminPreviewMode(false);
                 setActiveView('admin');
               }}
               onClose={() => setAdminInviteToken(null)}
@@ -629,14 +624,6 @@ export default function App() {
                 setPasswordResetToken(null);
                 handleLogout();
               }}
-            />
-          ) : adminPreviewMode && !isStaff ? (
-            <AdminConsole
-              token={null}
-              currentUser={{ role: 'student', fullName: 'Preview Visitor' }}
-              previewMode
-              onRequestAdminLogin={() => setIsAdminAccessOpen(true)}
-              onExitPreview={() => setAdminPreviewMode(false)}
             />
           ) : !user ? (
             <>

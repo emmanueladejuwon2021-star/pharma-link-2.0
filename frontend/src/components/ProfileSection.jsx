@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import PrivacySettingsCard from './PrivacySettingsCard';
+import AccountSecurityCard from './AccountSecurityCard';
 import {
   User as UserIcon,
   CheckCircle2,
@@ -916,6 +917,7 @@ export default function ProfileSection({ user, token, onProfileUpdated, onSelect
           if (onProfileUpdated) onProfileUpdated(updatedUser);
         }}
       />
+      <AccountSecurityCard token={token} user={user || profile} />
     </div>
   );
 }

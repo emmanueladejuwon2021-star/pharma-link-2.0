@@ -3,6 +3,7 @@ const {
   createAnnouncement,
   getAnnouncements,
   getAnnouncementById,
+  updateAnnouncement,
   togglePinAnnouncement,
   deleteAnnouncement
 } = require('../controllers/announcementController');
@@ -14,6 +15,7 @@ router.use(requireAuth, requireVerified);
 router.get('/', requireAuth, getAnnouncements);
 router.post('/', requireAuth, requireRole('pans_exec', 'level_rep', 'admin'), createAnnouncement);
 router.get('/:id', requireAuth, getAnnouncementById);
+router.patch('/:id', requireAuth, requireRole('pans_exec', 'level_rep', 'admin'), updateAnnouncement);
 router.post('/:id/pin', requireAuth, requireRole('pans_exec', 'admin'), togglePinAnnouncement);
 router.delete('/:id', requireAuth, deleteAnnouncement);
 

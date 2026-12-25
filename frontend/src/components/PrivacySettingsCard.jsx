@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, CheckCircle2, AlertCircle, Bell, BellOff, Download } from 'lucide-react';
-import { updateMyProfile } from '../api/profile';
+import { updateMyProfile, fetchSafetyList, toggleBlockUser, toggleMuteUser } from '../api/profile';
 import {
   isPushSupported,
   getCurrentPushSubscription,
@@ -41,10 +41,19 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
     setPrivacy({ ...DEFAULT_PRIVACY, ...(profile?.privacy || {}) });
   }, [profile?.privacy]);
 
+  const [safetyList, setSafetyList] = useState({ blocked: [], muted: [] });
+
   useEffect(() => {
     if (!pushSupported) return;
     getCurrentPushSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
   }, [pushSupported]);
+
+  useEffect(() => {
+    if (!token) return;
+    fetchSafetyList(token)
+      .then((res) => setSafetyList({ blocked: res.blocked || [], muted: res.muted || [] }))
+      .catch(() => {});
+  }, [token]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -271,6 +280,42 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
             </button>
           )}
         </div>
+
+        {(safetyList.blocked.length > 0 || safetyList.muted.length > 0) && (
+          <div style={{ paddingTop: '10px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <strong style={{ fontSize: '0.84rem' }}>Blocked &amp; Muted Accounts</strong>
+            {safetyList.blocked.map((u) => (
+              <div key={`b-${u._id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem' }}>
+                <span>{u.fullName} <small style={{ color: '#dc2626' }}>(Blocked)</small></span>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={async () => {
+                    await toggleBlockUser(token, u._id).catch(() => {});
+                    setSafetyList((prev) => ({ ...prev, blocked: prev.blocked.filter((x) => x._id !== u._id) }));
+                  }}
+                >
+                  Unblock
+                </button>
+              </div>
+            ))}
+            {safetyList.muted.map((u) => (
+              <div key={`m-${u._id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem' }}>
+                <span>{u.fullName} <small style={{ color: '#d97706' }}>(Muted)</small></span>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={async () => {
+                    await toggleMuteUser(token, u._id).catch(() => {});
+                    setSafetyList((prev) => ({ ...prev, muted: prev.muted.filter((x) => x._id !== u._id) }));
+                  }}
+                >
+                  Unmute
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

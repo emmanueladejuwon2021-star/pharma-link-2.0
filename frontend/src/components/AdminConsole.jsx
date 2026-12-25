@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ShieldAlert,
+  BookOpen,
   Users,
   CheckCircle,
   XCircle,
@@ -50,6 +51,8 @@ import {
 } from '../api/academic';
 import AnalyticsPanel from './AnalyticsPanel';
 import AdminInvitesPanel from './AdminInvitesPanel';
+import AdminPasswordResetsPanel from './AdminPasswordResetsPanel';
+import AdminQuizzesPanel from './AdminQuizzesPanel';
 import { exportToCsv } from '../utils/exportCsv';
 
 const LEVELS = ['200L', '300L', '400L', '500L'];
@@ -952,6 +955,22 @@ export default function AdminConsole({
                   </button>
                 )}
 
+                {isAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => selectTab('quizzes')}
+                    className={`admin-tools-item ${activeTab === 'quizzes' ? 'is-active' : ''}`}
+                    data-testid="admin-tab-quizzes"
+                  >
+                    <BookOpen size={15} />
+                    <span className="admin-tools-item-text">
+                      <span className="admin-tools-item-label">Quizzes &amp; Quests</span>
+                      <span className="admin-tools-item-desc">Create daily quizzes and weekly quests</span>
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   role="menuitem"
@@ -1253,7 +1272,7 @@ export default function AdminConsole({
                   type="button"
                   onClick={() =>
                     exportToCsv(
-                      'pharmalink_users.csv',
+                      'bdpharm_users.csv',
                       [
                         { label: 'Full Name', key: 'fullName' },
                         { label: 'Matric Number', key: 'matricNumber' },
@@ -1766,6 +1785,7 @@ export default function AdminConsole({
                 })}
               </div>
             )}
+            {isAdmin && <AdminPasswordResetsPanel token={token} />}
           </div>
         )}
 
@@ -2131,6 +2151,10 @@ export default function AdminConsole({
         {/* TAB: ONE-TIME ADMIN INVITE LINKS */}
         {activeTab === 'invites' && (isAdmin || isPreview) && (
           <AdminInvitesPanel token={token} isPreview={isPreview} />
+        )}
+
+        {activeTab === 'quizzes' && isAdmin && (
+          <AdminQuizzesPanel token={token} />
         )}
 
         {/* TAB 8: ANALYTICS */}

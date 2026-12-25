@@ -16,9 +16,18 @@ import {
   Share2,
   ExternalLink,
   Loader2,
-  Lock
+  Lock,
+  Ban,
+  VolumeX
 } from 'lucide-react';
-import { getUserProfile, toggleFollowUser, fetchUserPosts } from '../api/profile';
+import {
+  getUserProfile,
+  toggleFollowUser,
+  fetchUserPosts,
+  toggleBlockUser,
+  toggleMuteUser,
+  fetchSafetyList
+} from '../api/profile';
 import { toggleLikePost, toggleReLinkPost, toggleBookmarkPost } from '../api/posts';
 
 function formatJoinDate(val) {
@@ -55,6 +64,9 @@ export default function PeerProfileModal({
   const [posts, setPosts] = useState([]);
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [safetyBusy, setSafetyBusy] = useState(false);
   const [copiedPostId, setCopiedPostId] = useState(null);
   const [error, setError] = useState('');
 
@@ -72,6 +84,14 @@ export default function PeerProfileModal({
         // Keep passed peer preview if request fails
       })
       .finally(() => setLoadingProfile(false));
+    if (token) {
+      fetchSafetyList(token)
+        .then((res) => {
+          setIsBlocked((res.blocked || []).some((u) => String(u._id) === String(peerId)));
+          setIsMuted((res.muted || []).some((u) => String(u._id) === String(peerId)));
+        })
+        .catch(() => {});
+    }
   }, [peerId, token]);
 
   useEffect(() => {
@@ -201,6 +221,37 @@ export default function PeerProfileModal({
     }
   };
 
+  const handleToggleBlock = async () => {
+    if (safetyBusy || isMe || !peerId) return;
+    setSafetyBusy(true);
+    setError('');
+    try {
+      const data = await toggleBlockUser(token, peerId);
+      setIsBlocked(Boolean(data.blocked));
+      if (data.blocked) {
+        setProfile((prev) => ({ ...prev, isFollowing: false }));
+      }
+    } catch (err) {
+      setError(err.message || 'Could not update block status.');
+    } finally {
+      setSafetyBusy(false);
+    }
+  };
+
+  const handleToggleMute = async () => {
+    if (safetyBusy || isMe || !peerId) return;
+    setSafetyBusy(true);
+    setError('');
+    try {
+      const data = await toggleMuteUser(token, peerId);
+      setIsMuted(Boolean(data.muted));
+    } catch (err) {
+      setError(err.message || 'Could not update mute status.');
+    } finally {
+      setSafetyBusy(false);
+    }
+  };
+
   const socialLinks = profile?.socialLinks || {};
   const hasSocials = Boolean(socialLinks.twitter || socialLinks.linkedin || socialLinks.github);
   const dmBlocked = profile?.allowDMs === 'nobody';
@@ -258,11 +309,33 @@ export default function PeerProfileModal({
                   type="button"
                   className={profile?.isFollowing ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
                   onClick={handleFollowToggle}
-                  disabled={followBusy}
+                  disabled={followBusy || isBlocked}
                   data-testid="peer-follow-btn"
                 >
                   {profile?.isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
                   <span>{profile?.isFollowing ? 'Following' : 'Follow'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={handleToggleMute}
+                  disabled={safetyBusy}
+                  title={isMuted ? `Unmute ${displayName}` : `Mute ${displayName} (hide their posts)`}
+                  aria-label={isMuted ? 'Unmute user' : 'Mute user'}
+                  data-testid="peer-mute-btn"
+                >
+                  <VolumeX size={14} color={isMuted ? '#d97706' : undefined} />
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={handleToggleBlock}
+                  disabled={safetyBusy}
+                  title={isBlocked ? `Unblock ${displayName}` : `Block ${displayName}`}
+                  aria-label={isBlocked ? 'Unblock user' : 'Block user'}
+                  data-testid="peer-block-btn"
+                >
+                  <Ban size={14} color={isBlocked ? '#dc2626' : undefined} />
                 </button>
               </div>
             )}

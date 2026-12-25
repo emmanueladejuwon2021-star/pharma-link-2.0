@@ -496,10 +496,81 @@ async function requestPasswordReset(req, res, next) {
   }
 }
 
+/**
+ * Allow a signed-in student to permanently deactivate/delete their account
+ * DELETE /api/auth/me
+ * Body: { password }
+ */
+async function deleteMyAccount(req, res, next) {
+  try {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your current password to confirm account deletion.'
+      });
+    }
+
+    const user = await User.findById(req.user._id).select('+password');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Account not found.' });
+    }
+
+    if (user.isSuperAdmin || isSuperAdminEmail(user.email)) {
+      return res.status(403).json({
+        success: false,
+        message: 'The Super Admin account cannot be self-deleted.'
+      });
+    }
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'Password is incorrect.'
+      });
+    }
+
+    const stamp = Date.now();
+    const originalEmail = user.email;
+    user.isDeleted = true;
+    user.isSuspended = true;
+    user.fullName = 'Deleted User';
+    user.bio = '';
+    user.avatar = '';
+    user.socialLinks = {};
+    user.email = `deleted_${stamp}_${String(user._id).slice(-6)}@deleted.bdpharm.local`;
+    user.matricNumber = '';
+    user.deletedAt = new Date();
+    await user.save({ validateBeforeSave: false });
+
+    try {
+      const AuditLog = require('../models/AuditLog');
+      await AuditLog.create({
+        actor: user._id,
+        action: 'account_self_deleted',
+        targetType: 'User',
+        targetId: user._id,
+        details: { originalEmail }
+      });
+    } catch (_) {
+      // Non-blocking
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your account has been deleted.'
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   register,
   login,
   getMe,
   changePassword,
-  requestPasswordReset
+  requestPasswordReset,
+  deleteMyAccount
 };

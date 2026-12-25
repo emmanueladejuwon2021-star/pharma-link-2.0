@@ -73,7 +73,7 @@ export default function AnalyticsPanel({ token, embedded = false }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `pharmalink-${dataset}.csv`;
+      a.download = `bdpharm-${dataset}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

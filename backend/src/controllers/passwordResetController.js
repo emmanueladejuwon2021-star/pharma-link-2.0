@@ -208,8 +208,75 @@ async function consumePasswordResetToken(req, res, next) {
   }
 }
 
+/**
+ * List recent password reset links (metadata only — never returns raw tokens or hashes)
+ * GET /api/admin/password-resets
+ */
+async function listPasswordResetLinks(req, res, next) {
+  try {
+    const records = await PasswordReset.find().sort({ createdAt: -1 }).limit(30);
+    const now = Date.now();
+    const items = await Promise.all(
+      (records || []).map(async (r) => {
+        const u = await User.findById(r.user).catch(() => null);
+        let status = 'active';
+        if (r.usedAt) status = 'used';
+        else if (r.revokedAt) status = 'revoked';
+        else if (new Date(r.expiresAt).getTime() < now) status = 'expired';
+        return {
+          _id: r._id,
+          userId: r.user,
+          userName: u?.fullName || 'Unknown Student',
+          userEmail: u?.email || '',
+          ticketId: r.ticketId || null,
+          status,
+          expiresAt: r.expiresAt,
+          usedAt: r.usedAt || null,
+          revokedAt: r.revokedAt || null,
+          createdAt: r.createdAt
+        };
+      })
+    );
+    return res.status(200).json({ success: true, resets: items });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Revoke an active unused password reset link
+ * POST /api/admin/password-resets/:id/revoke
+ */
+async function revokePasswordResetLink(req, res, next) {
+  try {
+    const record = await PasswordReset.findById(req.params.id);
+    if (!record) {
+      return res.status(404).json({ success: false, message: 'Reset link record not found.' });
+    }
+    if (record.usedAt) {
+      return res.status(409).json({ success: false, message: 'This link has already been used.' });
+    }
+    record.revokedAt = new Date();
+    await record.save();
+
+    await AuditLog.create({
+      actor: req.user._id,
+      action: 'password_reset_link_revoked',
+      targetType: 'User',
+      targetId: record.user,
+      details: { resetId: record._id }
+    }).catch(() => {});
+
+    return res.status(200).json({ success: true, message: 'Password reset link revoked.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   createPasswordResetLink,
+  listPasswordResetLinks,
+  revokePasswordResetLink,
   validatePasswordResetToken,
   consumePasswordResetToken
 };

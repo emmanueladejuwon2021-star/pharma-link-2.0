@@ -7,11 +7,15 @@ import {
   Loader2,
   ShieldCheck,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Edit3,
+  Trash2
 } from 'lucide-react';
 import {
   fetchAnnouncements,
   createAnnouncement,
+  updateAnnouncement,
+  deleteAnnouncement,
   togglePinAnnouncement
 } from '../api/announcements';
 
@@ -42,6 +46,7 @@ export default function AnnouncementsSection({ user, token }) {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [expandedIds, setExpandedIds] = useState({});
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [error, setError] = useState('');
@@ -101,12 +106,35 @@ export default function AnnouncementsSection({ user, token }) {
   }
 
   function resetForm() {
+    setEditingId(null);
     setTitle('');
     setContent('');
     setCategory('General');
     setPriority('normal');
     setTargetLevel('All Levels');
     setFormError('');
+  }
+
+  function openEditModal(item) {
+    setEditingId(item._id);
+    setTitle(item.title || '');
+    setContent(item.content || '');
+    setCategory(item.category || 'General');
+    setPriority(item.priority || 'normal');
+    setTargetLevel(item.targetLevels?.[0] || 'All Levels');
+    setFormError('');
+    setShowCreateModal(true);
+  }
+
+  async function handleDelete(id) {
+    try {
+      setError('');
+      await deleteAnnouncement(id, { token });
+      setAnnouncements((prev) => prev.filter((a) => a._id !== id));
+      setSuccessMsg('Announcement deleted.');
+    } catch (err) {
+      setError(err.message || 'Failed to delete announcement.');
+    }
   }
 
   async function handleCreate(e) {
@@ -122,22 +150,36 @@ export default function AnnouncementsSection({ user, token }) {
       setSubmitting(true);
       setFormError('');
       setError('');
-      await createAnnouncement(
-        {
-          title: trimmedTitle,
-          content: trimmedContent,
-          category,
-          priority,
-          targetLevels: [targetLevel]
-        },
-        { token }
-      );
+      if (editingId) {
+        await updateAnnouncement(
+          editingId,
+          {
+            title: trimmedTitle,
+            content: trimmedContent,
+            category,
+            priority
+          },
+          { token }
+        );
+        setSuccessMsg('Announcement updated.');
+      } else {
+        await createAnnouncement(
+          {
+            title: trimmedTitle,
+            content: trimmedContent,
+            category,
+            priority,
+            targetLevels: [targetLevel]
+          },
+          { token }
+        );
+        setSuccessMsg('Announcement published.');
+      }
       setShowCreateModal(false);
       resetForm();
-      setSuccessMsg('Announcement published.');
       loadAnnouncements();
     } catch (err) {
-      setFormError(err.message || 'Failed to publish announcement.');
+      setFormError(err.message || 'Failed to save announcement.');
     } finally {
       setSubmitting(false);
     }
@@ -197,20 +239,46 @@ export default function AnnouncementsSection({ user, token }) {
           </div>
 
           {isAuthorizedPublisher && (
-            <button
-              type="button"
-              onClick={() => handleTogglePin(item._id)}
-              className="btn-icon-close"
-              title={item.isPinned ? 'Unpin notice' : 'Pin notice'}
-              aria-label={item.isPinned ? 'Unpin notice' : 'Pin notice'}
-              data-testid={`pin-announcement-btn-${item._id}`}
-            >
-              <Pin
-                size={13}
-                color={item.isPinned ? 'var(--accent)' : 'var(--text-muted)'}
-                fill={item.isPinned ? 'var(--accent)' : 'none'}
-              />
-            </button>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              {(user?.role === 'admin' || String(item.author?._id || item.author) === String(user?._id)) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(item)}
+                    className="btn-icon-close"
+                    title="Edit notice"
+                    aria-label="Edit notice"
+                    data-testid={`edit-announcement-btn-${item._id}`}
+                  >
+                    <Edit3 size={13} color="var(--text-muted)" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(item._id)}
+                    className="btn-icon-close"
+                    title="Delete notice"
+                    aria-label="Delete notice"
+                    data-testid={`delete-announcement-btn-${item._id}`}
+                  >
+                    <Trash2 size={13} color="#dc2626" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => handleTogglePin(item._id)}
+                className="btn-icon-close"
+                title={item.isPinned ? 'Unpin notice' : 'Pin notice'}
+                aria-label={item.isPinned ? 'Unpin notice' : 'Pin notice'}
+                data-testid={`pin-announcement-btn-${item._id}`}
+              >
+                <Pin
+                  size={13}
+                  color={item.isPinned ? 'var(--accent)' : 'var(--text-muted)'}
+                  fill={item.isPinned ? 'var(--accent)' : 'none'}
+                />
+              </button>
+            </div>
           )}
         </div>
 
@@ -359,7 +427,7 @@ export default function AnnouncementsSection({ user, token }) {
             <div className="modal-header">
               <div className="modal-title">
                 <Megaphone size={16} color="var(--primary)" />
-                <span>Publish Official Announcement</span>
+                <span>{editingId ? 'Edit Official Announcement' : 'Publish Official Announcement'}</span>
               </div>
               <button
                 type="button"

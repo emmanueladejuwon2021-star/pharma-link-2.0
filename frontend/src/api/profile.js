@@ -121,3 +121,32 @@ export async function fetchUserPosts(token, userId, { tab = 'posts', mediaOnly =
   }
   return data;
 }
+
+export async function toggleBlockUser(token, userId) {
+  const res = await fetch(`${API_BASE}/profile/${userId}/block`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to update block status');
+  return data;
+}
+
+export async function toggleMuteUser(token, userId) {
+  const res = await fetch(`${API_BASE}/profile/${userId}/mute`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to update mute status');
+  return data;
+}
+
+export async function fetchSafetyList(token) {
+  const res = await fetch(`${API_BASE}/profile/safety/list`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to load blocked/muted list');
+  return data;
+}
