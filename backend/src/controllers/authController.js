@@ -436,9 +436,70 @@ async function changePassword(req, res, next) {
   }
 }
 
+/**
+ * Submit a password reset assistance request to PANS admins.
+ * Always returns the same message to prevent account enumeration.
+ * POST /api/auth/forgot-password
+ */
+async function requestPasswordReset(req, res, next) {
+  try {
+    const rawIdentifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 400) : '';
+
+    if (!rawIdentifier || rawIdentifier.length < 4) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your UNILAG email or 9-digit matric number.'
+      });
+    }
+
+    const normalized = rawIdentifier.toLowerCase();
+    const isMatric = /^\d{9}$/.test(normalized);
+    const query = isMatric ? { matricNumber: normalized } : { email: normalized };
+    const matchedUser = await User.findOne(query);
+
+    if (matchedUser) {
+      try {
+        const SupportTicket = require('../models/SupportTicket');
+        await SupportTicket.create({
+          user: matchedUser._id,
+          category: 'account',
+          subject: 'Password Reset Request',
+          description: `Password reset requested for ${matchedUser.fullName || 'student'} (${matchedUser.email || matchedUser.matricNumber}).${note ? ` Student note: ${note}` : ''}`,
+          status: 'open',
+          priority: 'high'
+        });
+
+        const { sendNotification } = require('./notificationController');
+        const admins = await User.find({ role: 'admin', isSuspended: { $ne: true } });
+        await Promise.all(
+          (admins || []).slice(0, 10).map((adminUser) =>
+            sendNotification({
+              recipient: adminUser._id,
+              sender: matchedUser._id,
+              type: 'support_ticket',
+              message: `${matchedUser.fullName || 'A student'} requested a password reset.`
+            })
+          )
+        );
+      } catch (ticketErr) {
+        console.error('[ForgotPassword] Could not create ticket:', ticketErr.message);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'If an account matches those details, a password reset request has been sent to PANS UNILAG admins. You will be contacted to verify your identity and regain access.'
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   register,
   login,
   getMe,
-  changePassword
+  changePassword,
+  requestPasswordReset
 };

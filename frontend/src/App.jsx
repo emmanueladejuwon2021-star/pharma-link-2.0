@@ -289,7 +289,7 @@ export default function App() {
         setAdminPreviewMode(false);
         setActiveView('admin');
       } else {
-        setAdminPreviewMode(true);
+        setIsAdminAccessOpen(true);
       }
       return;
     }

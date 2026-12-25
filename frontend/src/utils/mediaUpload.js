@@ -1,6 +1,7 @@
 import { processStudentPhotoFile } from './fileUpload';
 
 export const MAX_MEDIA_BYTES = 2.8 * 1024 * 1024; // ~2.8 MB binary safe for Vercel serverless JSON body
+export const MAX_TOTAL_MEDIA_BYTES = 3.1 * 1024 * 1024; // Combined cap across all attachments (~4.1 MB base64)
 
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];

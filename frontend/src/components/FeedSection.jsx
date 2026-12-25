@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import ReportModal from './ReportModal';
 import DeletePostModal from './DeletePostModal';
-import { processPostMediaFile } from '../utils/mediaUpload';
+import { processPostMediaFile, MAX_TOTAL_MEDIA_BYTES } from '../utils/mediaUpload';
 import {
   fetchFeed,
   fetchPostById,
@@ -418,9 +418,19 @@ export default function FeedSection({
         setError('You can attach up to 4 photos or videos per post.');
         return;
       }
+      const currentBytes = postMedia.reduce((sum, m) => sum + (Number(m?.size) || 0), 0);
+      let runningBytes = currentBytes;
       const processed = [];
       for (const file of files.slice(0, remaining)) {
-        processed.push(await processPostMediaFile(file));
+        const item = await processPostMediaFile(file);
+        const itemSize = Number(item?.size) || 0;
+        if (runningBytes + itemSize > MAX_TOTAL_MEDIA_BYTES) {
+          throw new Error(
+            'Combined media size exceeds 3.1 MB. Please remove a large file or upload fewer photos/videos at once.'
+          );
+        }
+        runningBytes += itemSize;
+        processed.push(item);
       }
       setPostMedia((prev) => [...prev, ...processed].slice(0, 4));
     } catch (err) {

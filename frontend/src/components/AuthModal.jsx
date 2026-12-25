@@ -41,6 +41,8 @@ export default function AuthModal({ onAuthSuccess }) {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [forgotNote, setForgotNote] = useState('');
+  const [resetSuccess, setResetSuccess] = useState(null);
   const submitLockRef = useRef(false);
 
   const handleChange = (e) => {
@@ -164,6 +166,33 @@ export default function AuthModal({ onAuthSuccess }) {
       return;
     }
 
+    if (mode === 'forgot') {
+      const identifier = formData.identifier.trim();
+      if (!identifier || identifier.length < 4) {
+        setError('Please enter your UNILAG email or 9-digit matric number.');
+        return;
+      }
+      submitLockRef.current = true;
+      setLoading(true);
+      setResetSuccess(null);
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, note: forgotNote.trim() })
+        });
+        const data = await parseJsonResponse(res, 'Could not submit reset request');
+        setResetSuccess(data.message || 'Password reset request sent to PANS admins.');
+        setForgotNote('');
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+        submitLockRef.current = false;
+      }
+      return;
+    }
+
     const identifier = formData.identifier.trim();
     if (!identifier) {
       setError('Please enter your UNILAG email or matric number.');
@@ -199,7 +228,11 @@ export default function AuthModal({ onAuthSuccess }) {
     <div className="auth-card" data-testid="auth-component">
       <div className="auth-header">
         <h3 className="auth-title">
-          {mode === 'login' ? 'Student Sign In' : 'Apply for Verification'}
+          {mode === 'login'
+            ? 'Student Sign In'
+            : mode === 'forgot'
+            ? 'Reset Password Help'
+            : 'Apply for Verification'}
         </h3>
         <p className="auth-subtitle">
           Faculty of Pharmacy, University of Lagos (200L–500L)
@@ -542,6 +575,42 @@ export default function AuthModal({ onAuthSuccess }) {
               </div>
             </div>
           </>
+        ) : mode === 'forgot' ? (
+          <>
+            {resetSuccess && (
+              <div className="alert-box success" data-testid="forgot-password-success">
+                <CheckCircle2 size={16} />
+                <span>{resetSuccess}</span>
+              </div>
+            )}
+            <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              Enter your UNILAG email or matric number. PANS UNILAG admins will receive a private ticket to verify your identity and help you regain access.
+            </p>
+            <div className="form-group">
+              <label htmlFor="forgot-identifier">UNILAG Email or Matric Number</label>
+              <input
+                id="forgot-identifier"
+                name="identifier"
+                type="text"
+                placeholder="student@live.unilag.edu.ng or 190805001"
+                value={formData.identifier}
+                onChange={handleChange}
+                autoComplete="username"
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="forgot-note">Optional Note (e.g. phone/WhatsApp to reach you)</label>
+              <textarea
+                id="forgot-note"
+                rows={2}
+                placeholder="Optional: best way for an admin to confirm it's you"
+                value={forgotNote}
+                onChange={(e) => setForgotNote(e.target.value)}
+                style={{ width: '100%', resize: 'vertical' }}
+              />
+            </div>
+          </>
         ) : (
           <>
             <div className="form-group">
@@ -559,7 +628,21 @@ export default function AuthModal({ onAuthSuccess }) {
             </div>
 
             <div className="form-group">
-              <label htmlFor="login-password">Password</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <label htmlFor="login-password" style={{ marginBottom: 0 }}>Password</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setError(null);
+                    setResetSuccess(null);
+                  }}
+                  data-testid="forgot-password-link"
+                  style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div style={{ position: 'relative' }}>
                 <input
                   id="login-password"
@@ -595,11 +678,29 @@ export default function AuthModal({ onAuthSuccess }) {
           {loading
             ? mode === 'register'
               ? 'Submitting Application...'
+              : mode === 'forgot'
+              ? 'Sending Request...'
               : 'Signing In...'
             : mode === 'login'
               ? 'Sign In'
+              : mode === 'forgot'
+              ? 'Request Password Reset'
               : 'Submit for Verification'}
         </button>
+
+        {mode === 'forgot' && (
+          <button
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError(null);
+              setResetSuccess(null);
+            }}
+            style={{ width: '100%', marginTop: '8px', background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.84rem', fontWeight: 600, cursor: 'pointer', padding: '6px' }}
+          >
+            Back to Sign In
+          </button>
+        )}
       </form>
     </div>
   );
