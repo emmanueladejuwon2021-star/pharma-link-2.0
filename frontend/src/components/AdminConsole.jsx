@@ -74,16 +74,51 @@ const AUDIT_ACTION_LABELS = {
   broadcast_sent: 'Broadcast sent'
 };
 
+const REJECT_PRESETS = [
+  'Blurry or unreadable ID',
+  'Photo does not match ID',
+  'Matric number mismatch',
+  'Missing signature or stamp',
+  'Not a Pharmacy document'
+];
+
 function isSafePreviewUrl(url) {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (trimmed.startsWith('/uploads/')) return true;
+  if (/^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
   }
+}
+
+function isImagePreviewUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(trimmed)) return true;
+  return /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(trimmed);
+}
+
+function isDataUrl(url) {
+  return typeof url === 'string' && /^data:/i.test(url.trim());
+}
+
+function formatShortAge(value) {
+  if (!value) return '';
+  const ts = new Date(value).getTime();
+  if (Number.isNaN(ts)) return '';
+  const mins = Math.max(1, Math.floor((Date.now() - ts) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(value).toLocaleDateString();
 }
 
 function getVerifBadgeClass(status) {
@@ -125,6 +160,9 @@ export default function AdminConsole({ token, currentUser }) {
   const [selectedVerifications, setSelectedVerifications] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null); // { url, name, docType }
+  const [reviewItem, setReviewItem] = useState(null); // verification object for side-by-side compare modal
+  const [verifSearch, setVerifSearch] = useState('');
+  const [verifLevelFilter, setVerifLevelFilter] = useState('all');
   const [rejectModal, setRejectModal] = useState(null); // { mode: 'single'|'bulk', id?, reason }
 
   // Users State + Filters + Pagination
@@ -187,17 +225,18 @@ export default function AdminConsole({ token, currentUser }) {
   }, [successMsg]);
 
   useEffect(() => {
-    if (!previewDoc && !rejectModal && !toolsMenuOpen) return;
+    if (!previewDoc && !reviewItem && !rejectModal && !toolsMenuOpen) return;
     const onKey = (e) => {
       if (e.key === 'Escape') {
         if (rejectModal) setRejectModal(null);
         else if (previewDoc) setPreviewDoc(null);
+        else if (reviewItem) setReviewItem(null);
         else if (toolsMenuOpen) setToolsMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [previewDoc, rejectModal, toolsMenuOpen]);
+  }, [previewDoc, reviewItem, rejectModal, toolsMenuOpen]);
 
   useEffect(() => {
     if (!toolsMenuOpen) return;
@@ -368,6 +407,7 @@ export default function AdminConsole({ token, currentUser }) {
       await approveVerification(id, { token });
       setVerifications((prev) => prev.filter((v) => v._id !== id));
       setSelectedVerifications((prev) => prev.filter((x) => x !== id));
+      setReviewItem((prev) => (prev?._id === id ? null : prev));
       setSuccessMsg('Student verification approved.');
       loadMetrics();
     } catch (err) {
@@ -379,7 +419,12 @@ export default function AdminConsole({ token, currentUser }) {
 
   async function handleConfirmReject() {
     if (!rejectModal) return;
-    const reason = (rejectModal.reason || '').trim() || 'Document unclear or does not match UNILAG matriculation.';
+    const rawReason = (rejectModal.reason || '').trim();
+    const reason = rawReason || 'Document unclear or does not match UNILAG matriculation.';
+    if (reason.length < 5) {
+      setError('Please enter a rejection reason of at least 5 characters.');
+      return;
+    }
     try {
       if (rejectModal.mode === 'bulk') {
         setBulkProcessing(true);
@@ -387,6 +432,7 @@ export default function AdminConsole({ token, currentUser }) {
         await bulkVerifications(selectedVerifications, 'reject', reason, { token });
         setVerifications((prev) => prev.filter((v) => !selectedVerifications.includes(v._id)));
         setSelectedVerifications([]);
+        setReviewItem(null);
         setSuccessMsg('Selected verifications rejected.');
         loadMetrics();
       } else {
@@ -395,6 +441,7 @@ export default function AdminConsole({ token, currentUser }) {
         await rejectVerification(rejectModal.id, reason, { token });
         setVerifications((prev) => prev.filter((v) => v._id !== rejectModal.id));
         setSelectedVerifications((prev) => prev.filter((x) => x !== rejectModal.id));
+        setReviewItem((prev) => (prev?._id === rejectModal.id ? null : prev));
         setSuccessMsg('Verification request rejected.');
         loadMetrics();
       }
@@ -850,205 +897,250 @@ export default function AdminConsole({ token, currentUser }) {
         )}
 
         {/* TAB 1: VERIFICATION QUEUE */}
-        {!loading && activeTab === 'verifications' && (
-          <div>
-            <div className="admin-section-head">
-              <div className="admin-section-title-group">
-                <h3 className="admin-section-title">Pending Verifications</h3>
-                <span className="admin-section-meta">{verifications.length} in queue</span>
+        {!loading && activeTab === 'verifications' && (() => {
+          const query = verifSearch.trim().toLowerCase();
+          const filteredVerifications = verifications.filter((req) => {
+            const level = req.user?.level || req.level || '';
+            if (verifLevelFilter !== 'all' && level !== verifLevelFilter) return false;
+            if (!query) return true;
+            const name = (req.user?.fullName || req.fullName || '').toLowerCase();
+            const email = (req.user?.email || req.email || '').toLowerCase();
+            const matric = (req.user?.matricNumber || req.matricNumber || '').toLowerCase();
+            const dept = (req.department || req.user?.department || '').toLowerCase();
+            return name.includes(query) || email.includes(query) || matric.includes(query) || dept.includes(query);
+          });
+          const allFilteredSelected =
+            filteredVerifications.length > 0 &&
+            filteredVerifications.every((v) => selectedVerifications.includes(v._id));
+
+          return (
+            <div>
+              <div className="admin-section-head admin-verif-head">
+                <div className="admin-section-title-group">
+                  <h3 className="admin-section-title">Verification Queue</h3>
+                  <span className="admin-section-meta">
+                    {filteredVerifications.length} of {verifications.length} pending
+                  </span>
+                </div>
+
                 {verifications.length > 0 && (
-                  <label className="admin-select-all">
-                    <input
-                      type="checkbox"
-                      className="admin-checkbox"
-                      checked={selectedVerifications.length === verifications.length && verifications.length > 0}
-                      onChange={(e) => setSelectedVerifications(e.target.checked ? verifications.map((v) => v._id) : [])}
-                      data-testid="select-all-verifications"
-                    />
-                    Select all
-                  </label>
-                )}
-              </div>
-
-              {verifications.length > 0 && (
-                <div className="admin-section-actions">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      exportToCsv(
-                        'pending_verifications.csv',
-                        [
-                          { label: 'Name', get: (r) => r.user?.fullName },
-                          { label: 'Matric', get: (r) => r.user?.matricNumber },
-                          { label: 'Level', get: (r) => r.user?.level },
-                          { label: 'Document Type', key: 'documentType' },
-                          { label: 'Status', key: 'status' }
-                        ],
-                        verifications
-                      )
-                    }
-                    className="btn-secondary btn-sm"
-                    data-testid="export-verifications-csv"
-                  >
-                    <Download size={13} /> Export CSV
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {selectedVerifications.length > 0 && (
-              <div className="admin-bulk-bar">
-                <strong>{selectedVerifications.length} selected</strong>
-                <div className="admin-bulk-actions">
-                  <button
-                    type="button"
-                    disabled={bulkProcessing}
-                    onClick={handleBulkApproveVerifications}
-                    className="btn-primary btn-sm"
-                    data-testid="bulk-approve-verifications-btn"
-                  >
-                    Approve Selected ({selectedVerifications.length})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkProcessing}
-                    onClick={() => setRejectModal({ mode: 'bulk', reason: '' })}
-                    className="btn-secondary btn-sm btn-danger-outline"
-                    data-testid="bulk-reject-verifications-btn"
-                  >
-                    Reject Selected ({selectedVerifications.length})
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-clear-link"
-                    onClick={() => setSelectedVerifications([])}
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {verifications.length === 0 ? (
-              <div className="admin-empty" data-testid="verifications-empty">
-                No pending verification requests at this time.
-              </div>
-            ) : (
-              <div className="admin-list">
-                {verifications.map((req) => (
-                  <div key={req._id} className="admin-row" data-testid={`verification-item-${req._id}`}>
-                    <div className="admin-row-main">
+                  <div className="admin-verif-toolbar">
+                    <div className="admin-verif-search">
+                      <Search size={13} />
+                      <input
+                        type="search"
+                        value={verifSearch}
+                        onChange={(e) => setVerifSearch(e.target.value)}
+                        placeholder="Search name, matric, dept..."
+                        aria-label="Search pending verifications"
+                        data-testid="verif-search-input"
+                      />
+                    </div>
+                    <select
+                      className="admin-select admin-verif-select"
+                      value={verifLevelFilter}
+                      onChange={(e) => setVerifLevelFilter(e.target.value)}
+                      aria-label="Filter verifications by level"
+                      data-testid="verif-level-filter"
+                    >
+                      <option value="all">All Levels</option>
+                      <option value="200L">200L</option>
+                      <option value="300L">300L</option>
+                      <option value="400L">400L</option>
+                      <option value="500L">500L</option>
+                    </select>
+                    <label className="admin-select-all">
                       <input
                         type="checkbox"
                         className="admin-checkbox"
-                        checked={selectedVerifications.includes(req._id)}
+                        checked={allFilteredSelected}
                         onChange={(e) =>
-                          setSelectedVerifications((prev) =>
-                            e.target.checked ? [...prev, req._id] : prev.filter((id) => id !== req._id)
+                          setSelectedVerifications(
+                            e.target.checked ? filteredVerifications.map((v) => v._id) : []
                           )
                         }
-                        aria-label={`Select ${req.user?.fullName || 'student'}`}
+                        data-testid="select-all-verifications"
                       />
-                      <div className="admin-row-content" style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                        {req.studentPhotoUrl && (
+                      All
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportToCsv(
+                          'pending_verifications.csv',
+                          [
+                            { label: 'Name', get: (r) => r.user?.fullName || r.fullName },
+                            { label: 'Email', get: (r) => r.user?.email || r.email },
+                            { label: 'Matric', get: (r) => r.user?.matricNumber || r.matricNumber },
+                            { label: 'Level', get: (r) => r.user?.level || r.level },
+                            { label: 'Department', get: (r) => r.department || r.user?.department },
+                            { label: 'Document Type', key: 'documentType' },
+                            { label: 'Status', key: 'status' }
+                          ],
+                          filteredVerifications
+                        )
+                      }
+                      className="btn-secondary btn-sm"
+                      data-testid="export-verifications-csv"
+                    >
+                      <Download size={13} /> CSV
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {selectedVerifications.length > 0 && (
+                <div className="admin-bulk-bar">
+                  <strong>{selectedVerifications.length} selected</strong>
+                  <div className="admin-bulk-actions">
+                    <button
+                      type="button"
+                      disabled={bulkProcessing}
+                      onClick={handleBulkApproveVerifications}
+                      className="btn-primary btn-sm"
+                      data-testid="bulk-approve-verifications-btn"
+                    >
+                      Approve Selected ({selectedVerifications.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkProcessing}
+                      onClick={() => setRejectModal({ mode: 'bulk', reason: '' })}
+                      className="btn-secondary btn-sm btn-danger-outline"
+                      data-testid="bulk-reject-verifications-btn"
+                    >
+                      Reject Selected ({selectedVerifications.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-clear-link"
+                      onClick={() => setSelectedVerifications([])}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {verifications.length === 0 ? (
+                <div className="admin-empty" data-testid="verifications-empty">
+                  No pending verification requests at this time.
+                </div>
+              ) : filteredVerifications.length === 0 ? (
+                <div className="admin-empty" data-testid="verifications-filter-empty">
+                  No pending requests match your filter.{' '}
+                  <button
+                    type="button"
+                    className="admin-clear-link"
+                    onClick={() => {
+                      setVerifSearch('');
+                      setVerifLevelFilter('all');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              ) : (
+                <div className="admin-verif-list">
+                  {filteredVerifications.map((req) => {
+                    const displayName = req.user?.fullName || req.fullName || 'Unknown Student';
+                    const displayLevel = req.user?.level || req.level;
+                    const displayDept = req.department || req.user?.department;
+                    const displayMatric = req.user?.matricNumber || req.matricNumber;
+                    const displayEmail = req.user?.email || req.email;
+                    const submittedAge = formatShortAge(req.submittedAt || req.createdAt);
+                    const hasPhoto = Boolean(req.studentPhotoUrl && isSafePreviewUrl(req.studentPhotoUrl));
+                    const hasDoc = Boolean(req.documentUrl && isSafePreviewUrl(req.documentUrl));
+                    const initials = displayName
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((p) => p.charAt(0).toUpperCase())
+                      .join('') || 'S';
+
+                    return (
+                      <div key={req._id} className="admin-verif-card" data-testid={`verification-item-${req._id}`}>
+                        <div className="admin-verif-card-left">
+                          <input
+                            type="checkbox"
+                            className="admin-checkbox"
+                            checked={selectedVerifications.includes(req._id)}
+                            onChange={(e) =>
+                              setSelectedVerifications((prev) =>
+                                e.target.checked ? [...prev, req._id] : prev.filter((id) => id !== req._id)
+                              )
+                            }
+                            aria-label={`Select ${displayName}`}
+                          />
+
                           <button
                             type="button"
-                            onClick={() =>
-                              setPreviewDoc({
-                                url: req.studentPhotoUrl,
-                                name: req.studentPhotoName || `${req.user?.fullName || 'Student'} Photo`,
-                                docType: 'Student Photo / Selfie'
-                              })
-                            }
-                            title="Click to enlarge student photo"
+                            className="admin-verif-avatar-btn"
+                            onClick={() => setReviewItem(req)}
+                            title="Review photo and proof side by side"
                             data-testid={`view-photo-btn-${req._id}`}
-                            style={{
-                              padding: 0,
-                              border: '1px solid var(--border)',
-                              borderRadius: '10px',
-                              overflow: 'hidden',
-                              cursor: 'pointer',
-                              flexShrink: 0,
-                              background: 'none',
-                              width: '52px',
-                              height: '52px'
-                            }}
                           >
-                            <img
-                              src={req.studentPhotoUrl}
-                              alt={`${req.user?.fullName || 'Student'} photo`}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                            />
+                            {hasPhoto ? (
+                              <img src={req.studentPhotoUrl} alt={displayName} className="admin-verif-avatar-img" />
+                            ) : (
+                              <span className="admin-verif-avatar-fallback">{initials}</span>
+                            )}
                           </button>
-                        )}
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="admin-row-title-line">
-                            <span className="admin-row-title">{req.user?.fullName || req.fullName || 'Unknown Student'}</span>
-                            {(req.user?.level || req.level) && <span className="admin-pill info">{req.user?.level || req.level}</span>}
-                            {(req.department || req.user?.department) && <span className="admin-pill">{req.department || req.user?.department}</span>}
-                            {(req.user?.matricNumber || req.matricNumber) && <span className="admin-pill">{req.user?.matricNumber || req.matricNumber}</span>}
-                            {req.isResubmission && <span className="admin-pill warning">Resubmitted</span>}
-                          </div>
-                          <p className="admin-row-meta">
-                            {(req.user?.email || req.email) ? `${req.user?.email || req.email} · ` : ''}
-                            {req.documentType} &middot; {req.fileName || 'uploaded_doc'}
-                          </p>
-                          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '4px' }}>
-                            {req.documentUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setPreviewDoc({ url: req.documentUrl, name: req.fileName || req.documentType, docType: req.documentType })}
-                                className="admin-inline-link"
-                                data-testid={`view-doc-btn-${req._id}`}
-                              >
-                                <FileText size={13} /> Preview document
-                              </button>
-                            )}
-                            {req.studentPhotoUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewDoc({
-                                    url: req.studentPhotoUrl,
-                                    name: req.studentPhotoName || 'Student Photo',
-                                    docType: 'Student Photo / Selfie'
-                                  })
-                                }
-                                className="admin-inline-link"
-                              >
-                                Preview photo
-                              </button>
-                            )}
+
+                          <div className="admin-verif-info">
+                            <div className="admin-row-title-line">
+                              <span className="admin-row-title">{displayName}</span>
+                              {displayLevel && <span className="admin-pill info">{displayLevel}</span>}
+                              {displayDept && <span className="admin-pill">{displayDept}</span>}
+                              {displayMatric && <span className="admin-pill">{displayMatric}</span>}
+                              {req.isResubmission && <span className="admin-pill warn">Resubmitted</span>}
+                            </div>
+                            <p className="admin-verif-meta">
+                              {displayEmail && <span className="admin-verif-email">{displayEmail}</span>}
+                              {displayEmail && ' · '}
+                              <span>{req.documentType}</span>
+                              {submittedAge && <> &middot; <span>{submittedAge}</span></>}
+                              {!hasPhoto && <span className="admin-verif-missing"> &middot; No photo</span>}
+                              {!hasDoc && <span className="admin-verif-missing"> &middot; No doc</span>}
+                            </p>
                           </div>
                         </div>
+
+                        <div className="admin-verif-actions">
+                          <button
+                            type="button"
+                            onClick={() => setReviewItem(req)}
+                            className="btn-secondary btn-sm"
+                            data-testid={`view-doc-btn-${req._id}`}
+                          >
+                            <FileText size={13} /> Review
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejectModal({ mode: 'single', id: req._id, reason: '' })}
+                            disabled={processingId === req._id}
+                            className="btn-secondary btn-sm btn-danger-outline"
+                            data-testid={`reject-verification-btn-${req._id}`}
+                          >
+                            <XCircle size={13} /> Reject
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApproveVerification(req._id)}
+                            disabled={processingId === req._id}
+                            className="btn-primary btn-sm"
+                            data-testid={`approve-verification-btn-${req._id}`}
+                          >
+                            <CheckCircle size={13} /> Approve
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    <div className="admin-row-actions">
-                      <button
-                        type="button"
-                        onClick={() => setRejectModal({ mode: 'single', id: req._id, reason: '' })}
-                        disabled={processingId === req._id}
-                        className="btn-secondary btn-sm btn-danger-outline"
-                        data-testid={`reject-verification-btn-${req._id}`}
-                      >
-                        <XCircle size={13} /> Reject
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApproveVerification(req._id)}
-                        disabled={processingId === req._id}
-                        className="btn-primary btn-sm"
-                        data-testid={`approve-verification-btn-${req._id}`}
-                      >
-                        <CheckCircle size={13} /> Approve
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TAB 2: USERS DIRECTORY & CONTROLS */}
         {activeTab === 'users' && (
@@ -1895,7 +1987,198 @@ export default function AdminConsole({ token, currentUser }) {
         )}
       </div>
 
-      {/* INLINE DOCUMENT PREVIEW MODAL */}
+      {/* SIDE-BY-SIDE VERIFICATION REVIEW MODAL */}
+      {reviewItem && (() => {
+        const displayName = reviewItem.user?.fullName || reviewItem.fullName || 'Unknown Student';
+        const displayEmail = reviewItem.user?.email || reviewItem.email || '—';
+        const displayMatric = reviewItem.user?.matricNumber || reviewItem.matricNumber || '—';
+        const displayLevel = reviewItem.user?.level || reviewItem.level || '—';
+        const displayDept = reviewItem.department || reviewItem.user?.department || '—';
+        const submittedAt = reviewItem.submittedAt || reviewItem.createdAt;
+        const safePhoto = isSafePreviewUrl(reviewItem.studentPhotoUrl);
+        const safeDoc = isSafePreviewUrl(reviewItem.documentUrl);
+        const docIsImage = isImagePreviewUrl(reviewItem.documentUrl);
+
+        return (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setReviewItem(null);
+            }}
+            data-testid="verification-review-modal"
+          >
+            <div className="modal-container admin-review-modal">
+              <div className="modal-header">
+                <div className="modal-title" id="review-modal-title">
+                  <CheckCircle size={16} color="var(--primary)" />
+                  <span>{displayName}</span>
+                  {reviewItem.isResubmission && <span className="admin-pill warn">Resubmitted</span>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReviewItem(null)}
+                  className="btn-icon-close"
+                  aria-label="Close review modal"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="modal-body admin-review-body">
+                <div className="admin-review-grid">
+                  {/* Left: Student Photo + Compact Facts */}
+                  <div className="admin-review-pane">
+                    <div className="admin-review-pane-head">
+                      <span>Student Photo</span>
+                      {safePhoto && (
+                        <button
+                          type="button"
+                          className="admin-inline-link"
+                          onClick={() =>
+                            setPreviewDoc({
+                              url: reviewItem.studentPhotoUrl,
+                              name: reviewItem.studentPhotoName || `${displayName} Photo`,
+                              docType: 'Student Photo / Selfie'
+                            })
+                          }
+                        >
+                          Zoom
+                        </button>
+                      )}
+                    </div>
+                    <div className="admin-review-media">
+                      {safePhoto ? (
+                        <img
+                          src={reviewItem.studentPhotoUrl}
+                          alt={`${displayName} selfie`}
+                          className="admin-review-img"
+                          onClick={() =>
+                            setPreviewDoc({
+                              url: reviewItem.studentPhotoUrl,
+                              name: reviewItem.studentPhotoName || `${displayName} Photo`,
+                              docType: 'Student Photo / Selfie'
+                            })
+                          }
+                        />
+                      ) : (
+                        <span className="admin-review-empty">No photo uploaded</span>
+                      )}
+                    </div>
+
+                    <dl className="admin-review-facts">
+                      <div>
+                        <dt>Matric No.</dt>
+                        <dd>{displayMatric}</dd>
+                      </div>
+                      <div>
+                        <dt>Level</dt>
+                        <dd>{displayLevel}</dd>
+                      </div>
+                      <div>
+                        <dt>Dept</dt>
+                        <dd>{displayDept}</dd>
+                      </div>
+                      <div>
+                        <dt>Email</dt>
+                        <dd>{displayEmail}</dd>
+                      </div>
+                      <div>
+                        <dt>Document</dt>
+                        <dd>{reviewItem.documentType || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt>Submitted</dt>
+                        <dd>{submittedAt ? new Date(submittedAt).toLocaleString() : '—'}</dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Right: Proof Document */}
+                  <div className="admin-review-pane">
+                    <div className="admin-review-pane-head">
+                      <span>{reviewItem.documentType || 'Proof Document'}</span>
+                      {safeDoc && (
+                        <button
+                          type="button"
+                          className="admin-inline-link"
+                          onClick={() =>
+                            setPreviewDoc({
+                              url: reviewItem.documentUrl,
+                              name: reviewItem.fileName || reviewItem.documentType,
+                              docType: reviewItem.documentType
+                            })
+                          }
+                        >
+                          Zoom
+                        </button>
+                      )}
+                    </div>
+                    <div className="admin-review-media admin-review-media-doc">
+                      {safeDoc ? (
+                        docIsImage ? (
+                          <img
+                            src={reviewItem.documentUrl}
+                            alt={reviewItem.fileName || reviewItem.documentType}
+                            className="admin-review-img"
+                            onClick={() =>
+                              setPreviewDoc({
+                                url: reviewItem.documentUrl,
+                                name: reviewItem.fileName || reviewItem.documentType,
+                                docType: reviewItem.documentType
+                              })
+                            }
+                          />
+                        ) : (
+                          <iframe
+                            src={reviewItem.documentUrl}
+                            title={reviewItem.fileName || reviewItem.documentType}
+                            className="admin-review-frame"
+                          />
+                        )
+                      ) : (
+                        <span className="admin-review-empty">No valid proof document uploaded</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="admin-review-footer">
+                <button
+                  type="button"
+                  onClick={() => setReviewItem(null)}
+                  className="btn-secondary btn-sm"
+                >
+                  Close
+                </button>
+                <div className="admin-review-footer-actions">
+                  <button
+                    type="button"
+                    onClick={() => setRejectModal({ mode: 'single', id: reviewItem._id, reason: '' })}
+                    disabled={processingId === reviewItem._id}
+                    className="btn-secondary btn-sm btn-danger-outline"
+                  >
+                    <XCircle size={13} /> Reject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApproveVerification(reviewItem._id)}
+                    disabled={processingId === reviewItem._id}
+                    className="btn-primary btn-sm"
+                  >
+                    <CheckCircle size={13} /> Approve Student
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* INLINE DOCUMENT / PHOTO PREVIEW MODAL */}
       {previewDoc && (
         <div
           className="modal-backdrop"
@@ -1919,7 +2202,7 @@ export default function AdminConsole({ token, currentUser }) {
             </div>
             <div className="modal-body admin-modal-body-center">
               {isSafePreviewUrl(previewDoc.url) ? (
-                /\.(png|jpe?g|webp|gif)$/i.test(previewDoc.url) ? (
+                isImagePreviewUrl(previewDoc.url) ? (
                   <img src={previewDoc.url} alt={previewDoc.name} className="admin-preview-img" />
                 ) : (
                   <iframe src={previewDoc.url} title={previewDoc.name} className="admin-preview-frame" />
@@ -1930,10 +2213,16 @@ export default function AdminConsole({ token, currentUser }) {
                 </p>
               )}
               {isSafePreviewUrl(previewDoc.url) && (
-                <div>
-                  <a href={previewDoc.url} target="_blank" rel="noopener noreferrer" className="admin-inline-link">
-                    <ExternalLink size={12} /> Open in new tab
-                  </a>
+                <div style={{ marginTop: '10px' }}>
+                  {isDataUrl(previewDoc.url) ? (
+                    <a href={previewDoc.url} download={previewDoc.name || 'verification_file'} className="admin-inline-link">
+                      <Download size={12} /> Download file
+                    </a>
+                  ) : (
+                    <a href={previewDoc.url} target="_blank" rel="noopener noreferrer" className="admin-inline-link">
+                      <ExternalLink size={12} /> Open in new tab
+                    </a>
+                  )}
                 </div>
               )}
             </div>
@@ -1964,6 +2253,18 @@ export default function AdminConsole({ token, currentUser }) {
               </button>
             </div>
             <div className="modal-body">
+              <div className="admin-reject-presets" aria-label="Quick rejection reasons">
+                {REJECT_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`admin-preset-chip ${rejectModal.reason === preset ? 'active' : ''}`}
+                    onClick={() => setRejectModal((prev) => ({ ...prev, reason: preset }))}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
               <label className="admin-field">
                 <span className="admin-field-label">Reason for rejection (sent to student)</span>
                 <textarea

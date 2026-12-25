@@ -2989,3 +2989,353 @@ body {
     border-top: 1px solid var(--border);
   }
 }
+
+/* ========================================================
+   Compact Responsive Admin Verification Queue & Review Modal
+   ======================================================== */
+
+.admin-verif-head {
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.admin-verif-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.admin-verif-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  min-width: 185px;
+}
+
+.admin-verif-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-light);
+}
+
+.admin-verif-search input {
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-verif-select {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.admin-verif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-verif-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  min-width: 0;
+}
+
+.admin-verif-card:hover {
+  border-color: var(--border-strong);
+}
+
+.admin-verif-card-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-verif-avatar-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  padding: 0;
+  background: var(--surface-soft, var(--input-bg));
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.admin-verif-avatar-btn:hover {
+  transform: scale(1.04);
+  border-color: var(--primary);
+}
+
+.admin-verif-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-verif-avatar-fallback {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.admin-verif-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-verif-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 3px 0 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.admin-verif-email {
+  color: var(--text-main);
+  opacity: 0.85;
+}
+
+.admin-verif-missing {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.admin-verif-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Side-by-Side Verification Review Modal */
+.admin-review-modal {
+  max-width: 860px;
+  width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-review-body {
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.admin-review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.admin-review-pane {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--surface-soft, var(--input-bg));
+  min-width: 0;
+}
+
+.admin-review-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+}
+
+.admin-review-media {
+  width: 100%;
+  height: 240px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-review-media-doc {
+  height: 390px;
+}
+
+.admin-review-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+  display: block;
+}
+
+.admin-review-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.admin-review-empty {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  padding: 12px;
+  text-align: center;
+}
+
+.admin-review-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-review-facts dt {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.admin-review-facts dd {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-main);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.admin-review-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 0 0 12px 12px;
+}
+
+.admin-review-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Quick Preset Rejection Chips */
+.admin-reject-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.admin-preset-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft, var(--input-bg));
+  color: var(--text-main);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.admin-preset-chip:hover {
+  border-color: var(--danger);
+}
+
+.admin-preset-chip.active {
+  border-color: var(--danger);
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (max-width: 780px) {
+  .admin-verif-toolbar {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .admin-verif-search {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .admin-verif-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .admin-verif-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  .admin-verif-actions .btn-sm {
+    justify-content: center;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .admin-review-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-review-media-doc {
+    height: 280px;
+  }
+
+  .admin-review-footer {
+    flex-wrap: wrap;
+  }
+
+  .admin-review-footer-actions {
+    flex: 1;
+    justify-content: flex-end;
+  }
+}
+
