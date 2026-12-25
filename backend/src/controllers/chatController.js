@@ -53,6 +53,8 @@ function formatMessageForViewer(msg, viewer, peer) {
     text: isUnsent ? '' : obj.text || '',
     attachment: isUnsent ? null : obj.attachment || null,
     isDeletedForEveryone: isUnsent,
+    isEdited: Boolean(obj.isEdited),
+    editedAt: obj.editedAt || null,
     createdAt: obj.createdAt,
     deliveredAt: obj.deliveredAt || obj.createdAt || null,
     readAt: allowReceipts ? obj.readAt || null : null
@@ -280,9 +282,13 @@ async function getMessages(req, res, next) {
       ).catch(() => {});
     }
 
+    const peerTypingAt = conv.typing?.[peerId] ? new Date(conv.typing[peerId]).getTime() : 0;
+    const peerTyping = Boolean(peerTypingAt && Date.now() - peerTypingAt < 7000);
+
     return res.status(200).json({
       success: true,
       peer: peer.toPublicProfile(),
+      peerTyping,
       wallpaper: conv.wallpapers?.[meId] || { type: 'theme', value: 'default' },
       messages: visible
     });
@@ -485,12 +491,80 @@ async function deleteConversation(req, res, next) {
   }
 }
 
+/**
+ * Edit own text message
+ * PATCH /api/messages/:messageId
+ */
+async function editMessage(req, res, next) {
+  try {
+    const me = req.user;
+    const meId = String(me._id);
+    const { messageId } = req.params;
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+
+    if (!text) {
+      return res.status(400).json({ success: false, message: 'Message text cannot be empty.' });
+    }
+    if (text.length > 2000) {
+      return res.status(400).json({ success: false, message: 'Message cannot exceed 2000 characters.' });
+    }
+
+    const msg = await Message.findById(messageId);
+    if (!msg) {
+      return res.status(404).json({ success: false, message: 'Message not found.' });
+    }
+    if (String(msg.sender) !== meId) {
+      return res.status(403).json({ success: false, message: 'You can only edit your own messages.' });
+    }
+    if (msg.isDeletedForEveryone) {
+      return res.status(400).json({ success: false, message: 'Cannot edit a deleted message.' });
+    }
+
+    msg.text = text;
+    msg.isEdited = true;
+    msg.editedAt = new Date();
+    await msg.save();
+
+    const peer = await User.findById(msg.recipient);
+    return res.status(200).json({
+      success: true,
+      message: formatMessageForViewer(msg, me, peer)
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Ping typing status for a conversation (stored briefly on conv.typing)
+ * POST /api/messages/conversations/:id/typing
+ */
+async function setTyping(req, res, next) {
+  try {
+    const meId = String(req.user._id);
+    const { id } = req.params;
+    const conv = await Conversation.findById(id);
+    if (!conv || !(conv.participants || []).map(String).includes(meId)) {
+      return res.status(404).json({ success: false, message: 'Conversation not found.' });
+    }
+    const typing = { ...(conv.typing || {}) };
+    typing[meId] = req.body?.isTyping === false ? null : new Date().toISOString();
+    conv.typing = typing;
+    await conv.save();
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   listConversations,
   getUnreadMessagesCount,
   getOrCreateConversation,
   getMessages,
   sendMessage,
+  editMessage,
+  setTyping,
   updateWallpaper,
   deleteMessage,
   deleteConversation

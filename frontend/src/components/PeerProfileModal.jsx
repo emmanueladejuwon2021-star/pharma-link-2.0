@@ -18,8 +18,10 @@ import {
   Loader2,
   Lock,
   Ban,
-  VolumeX
+  VolumeX,
+  Flag
 } from 'lucide-react';
+import ReportModal from './ReportModal';
 import {
   getUserProfile,
   toggleFollowUser,
@@ -67,6 +69,7 @@ export default function PeerProfileModal({
   const [isBlocked, setIsBlocked] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [safetyBusy, setSafetyBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [copiedPostId, setCopiedPostId] = useState(null);
   const [error, setError] = useState('');
 
@@ -337,6 +340,16 @@ export default function PeerProfileModal({
                 >
                   <Ban size={14} color={isBlocked ? '#dc2626' : undefined} />
                 </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => setReportOpen(true)}
+                  title={`Report ${displayName}`}
+                  aria-label="Report user"
+                  data-testid="peer-report-btn"
+                >
+                  <Flag size={14} />
+                </button>
               </div>
             )}
           </div>
@@ -603,6 +616,14 @@ export default function PeerProfileModal({
           </div>
         </div>
       </div>
+      <ReportModal
+        isOpen={reportOpen}
+        onClose={() => setReportOpen(false)}
+        contentType="user"
+        contentId={peerId}
+        token={token}
+        user={currentUser}
+      />
     </div>
   );
 }

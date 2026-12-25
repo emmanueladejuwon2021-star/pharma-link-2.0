@@ -170,10 +170,56 @@ async function markAllNotificationsRead(req, res, next) {
   }
 }
 
+/**
+ * Delete a single notification owned by current user
+ * DELETE /api/notifications/:id
+ */
+async function deleteNotification(req, res, next) {
+  try {
+    const { id } = req.params;
+    const existing = await Notification.findOne({ _id: id, recipient: req.user._id });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Notification not found.' });
+    }
+    await Notification.findByIdAndDelete(existing._id);
+    const unreadCount = await Notification.countDocuments({
+      recipient: req.user._id,
+      isRead: false
+    });
+    return res.status(200).json({
+      success: true,
+      message: 'Notification deleted.',
+      unreadCount
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Clear all notifications for current user
+ * DELETE /api/notifications
+ */
+async function clearAllNotifications(req, res, next) {
+  try {
+    const items = await Notification.find({ recipient: req.user._id });
+    await Promise.all((items || []).map((n) => Notification.findByIdAndDelete(n._id)));
+    return res.status(200).json({
+      success: true,
+      message: 'All notifications cleared.',
+      unreadCount: 0
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   sendNotification,
   getNotifications,
   getUnreadCount,
   markNotificationRead,
-  markAllNotificationsRead
+  markAllNotificationsRead,
+  deleteNotification,
+  clearAllNotifications
 };

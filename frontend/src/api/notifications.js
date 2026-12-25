@@ -39,3 +39,19 @@ export async function markAllNotificationsAsRead({ token } = {}) {
   });
   return parseJsonResponse(res, 'Failed to mark all as read');
 }
+
+export async function deleteNotification(id, { token } = {}) {
+  const res = await fetch(`${API_BASE}/notifications/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(token)
+  });
+  return parseJsonResponse(res, 'Failed to delete notification');
+}
+
+export async function clearAllNotifications({ token } = {}) {
+  const res = await fetch(`${API_BASE}/notifications`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(token)
+  });
+  return parseJsonResponse(res, 'Failed to clear notifications');
+}

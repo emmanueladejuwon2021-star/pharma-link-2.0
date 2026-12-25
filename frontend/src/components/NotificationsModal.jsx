@@ -11,12 +11,15 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Share2
+  Share2,
+  Trash2
 } from 'lucide-react';
 import {
   fetchNotifications,
   markNotificationAsRead,
-  markAllNotificationsAsRead
+  markAllNotificationsAsRead,
+  deleteNotification,
+  clearAllNotifications
 } from '../api/notifications';
 
 export default function NotificationsModal({
@@ -82,6 +85,29 @@ export default function NotificationsModal({
       updateCount(0);
     } catch (err) {
       setActionError(err.message || 'Failed to mark all as read');
+    }
+  }
+
+  async function handleDeleteOne(e, id) {
+    e.stopPropagation();
+    try {
+      setActionError('');
+      const data = await deleteNotification(id, { token });
+      setNotifications((prev) => prev.filter((n) => n._id !== id));
+      updateCount(typeof data.unreadCount === 'number' ? data.unreadCount : unreadCount);
+    } catch (err) {
+      setActionError(err.message || 'Failed to delete notification');
+    }
+  }
+
+  async function handleClearAll() {
+    try {
+      setActionError('');
+      await clearAllNotifications({ token });
+      setNotifications([]);
+      updateCount(0);
+    } catch (err) {
+      setActionError(err.message || 'Failed to clear notifications');
     }
   }
 
@@ -159,6 +185,25 @@ export default function NotificationsModal({
                 }}
               >
                 <Check size={13} /> Mark all read
+              </button>
+            )}
+            {notifications.length > 0 && (
+              <button
+                onClick={handleClearAll}
+                data-testid="clear-all-notifications-btn"
+                style={{
+                  fontSize: '11px',
+                  color: '#dc2626',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  cursor: 'pointer',
+                  background: 'none',
+                  border: 'none'
+                }}
+              >
+                <Trash2 size={12} /> Clear
               </button>
             )}
             <button
@@ -270,6 +315,25 @@ export default function NotificationsModal({
                   </span>
                 </div>
                 {!notif.isRead && <span className="unread-indicator-dot" />}
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteOne(e, notif._id)}
+                  aria-label="Delete notification"
+                  title="Delete notification"
+                  data-testid={`delete-notification-btn-${notif._id}`}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    padding: '4px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
               </div>
               );
             })}

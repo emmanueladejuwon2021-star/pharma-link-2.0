@@ -28,6 +28,7 @@ import AdminConsole from './components/AdminConsole';
 import AdminAccessModal from './components/AdminAccessModal';
 import AdminInviteScreen from './components/AdminInviteScreen';
 import ResetPasswordScreen from './components/ResetPasswordScreen';
+import LegalModal from './components/LegalModal';
 import WaitingListScreen from './components/WaitingListScreen';
 import MessagesSection from './components/MessagesSection';
 import SearchModal from './components/SearchModal';
@@ -158,6 +159,7 @@ export default function App() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState(null);
   const [isAdminAccessOpen, setIsAdminAccessOpen] = useState(false);
   const [selectedPeer, setSelectedPeer] = useState(null);
   const [chatTargetPeer, setChatTargetPeer] = useState(null);
@@ -950,6 +952,33 @@ export default function App() {
         {' · '}
         <button
           type="button"
+          onClick={() => setLegalTab('guidelines')}
+          data-testid="open-guidelines-btn"
+          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', font: 'inherit', fontWeight: 600, cursor: 'pointer', textDecoration: 'underline' }}
+        >
+          Guidelines
+        </button>
+        {' · '}
+        <button
+          type="button"
+          onClick={() => setLegalTab('privacy')}
+          data-testid="open-privacy-btn"
+          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', font: 'inherit', fontWeight: 600, cursor: 'pointer', textDecoration: 'underline' }}
+        >
+          Privacy
+        </button>
+        {' · '}
+        <button
+          type="button"
+          onClick={() => setLegalTab('terms')}
+          data-testid="open-terms-btn"
+          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', font: 'inherit', fontWeight: 600, cursor: 'pointer', textDecoration: 'underline' }}
+        >
+          Terms
+        </button>
+        {' · '}
+        <button
+          type="button"
           onClick={() => setIsSupportOpen(true)}
           data-testid="open-support-btn"
           style={{
@@ -977,6 +1006,11 @@ export default function App() {
           </span>
         )}
       </footer>
+      <LegalModal
+        isOpen={Boolean(legalTab)}
+        initialTab={legalTab || 'guidelines'}
+        onClose={() => setLegalTab(null)}
+      />
     </div>
   );
 }

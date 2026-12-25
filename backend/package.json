@@ -13,6 +13,7 @@
     "@libsql/client": "^0.18.0",
     "@pharmalink/shared": "*",
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",

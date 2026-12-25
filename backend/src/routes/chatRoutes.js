@@ -11,8 +11,10 @@ router.delete('/conversations/:id', c.deleteConversation);
 router.get('/conversations/:id/messages', c.getMessages);
 router.post('/conversations/:id/messages', c.sendMessage);
 router.patch('/conversations/:id/wallpaper', c.updateWallpaper);
+router.post('/conversations/:id/typing', c.setTyping);
 
 router.get('/unread-count', c.getUnreadMessagesCount);
+router.patch('/:messageId', c.editMessage);
 router.delete('/:messageId', c.deleteMessage);
 
 module.exports = router;

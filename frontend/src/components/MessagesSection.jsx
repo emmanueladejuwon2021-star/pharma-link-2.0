@@ -16,13 +16,18 @@ import {
   X,
   Plus,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  Edit3,
+  Flag
 } from 'lucide-react';
+import ReportModal from './ReportModal';
 import {
   fetchConversations,
   startConversation,
   fetchChatMessages,
   sendChatMessage,
+  editChatMessage,
+  sendTypingPing,
   updateChatWallpaper,
   deleteChatMessage,
   deleteChatConversation
@@ -96,7 +101,13 @@ export default function MessagesSection({
   const [peerResults, setPeerResults] = useState([]);
   const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
   const [zoomMedia, setZoomMedia] = useState(null);
+  const [peerTyping, setPeerTyping] = useState(false);
+  const [editingMsgId, setEditingMsgId] = useState(null);
+  const [showThreadSearch, setShowThreadSearch] = useState(false);
+  const [threadSearch, setThreadSearch] = useState('');
+  const [reportMsgId, setReportMsgId] = useState(null);
   const [error, setError] = useState('');
+  const typingTimerRef = useRef(0);
   const fileInputRef = useRef(null);
   const wallpaperInputRef = useRef(null);
   const bottomRef = useRef(null);
@@ -126,6 +137,7 @@ export default function MessagesSection({
       const data = await fetchChatMessages(convId, { token });
       setMessages(data.messages || []);
       if (data.peer) setActivePeer(data.peer);
+      setPeerTyping(Boolean(data.peerTyping));
       if (data.wallpaper) setWallpaper(data.wallpaper);
     } catch (err) {
       if (!silent) setError(err.message || 'Failed to load messages.');
@@ -245,11 +257,20 @@ export default function MessagesSection({
     setSending(true);
     setError('');
     try {
-      const data = await sendChatMessage(activeConvId, { text: text.trim(), attachment }, { token });
-      setMessages((prev) => [...prev, data.message]);
-      setText('');
-      setAttachment(null);
-      loadConversations({ silent: true });
+      if (editingMsgId) {
+        const data = await editChatMessage(editingMsgId, text.trim(), { token });
+        setMessages((prev) => prev.map((m) => (m._id === editingMsgId ? data.message : m)));
+        setEditingMsgId(null);
+        setText('');
+        loadConversations({ silent: true });
+      } else {
+        const data = await sendChatMessage(activeConvId, { text: text.trim(), attachment }, { token });
+        setMessages((prev) => [...prev, data.message]);
+        setText('');
+        setAttachment(null);
+        sendTypingPing(activeConvId, false, { token });
+        loadConversations({ silent: true });
+      }
     } catch (err) {
       setError(err.message || 'Failed to send message.');
     } finally {
@@ -466,13 +487,25 @@ export default function MessagesSection({
                   </span>
                   <span>
                     <strong>{activePeer?.fullName || 'Student'}</strong>
-                    <small style={{ color: activePeer?.isOnline ? 'var(--success, #16a34a)' : 'var(--text-muted)' }}>
-                      {formatPresence(activePeer)}
+                    <small style={{ color: peerTyping || activePeer?.isOnline ? 'var(--success, #16a34a)' : 'var(--text-muted)' }}>
+                      {peerTyping ? 'typing...' : formatPresence(activePeer)}
                     </small>
                   </span>
                 </button>
               </div>
               <div className="dm-thread-tools">
+                <button
+                  type="button"
+                  className="btn-icon-close"
+                  onClick={() => {
+                    setShowThreadSearch((v) => !v);
+                    setThreadSearch('');
+                  }}
+                  title="Search in conversation"
+                  aria-label="Search in conversation"
+                >
+                  <Search size={17} />
+                </button>
                 <button
                   type="button"
                   className="btn-icon-close"
@@ -494,6 +527,31 @@ export default function MessagesSection({
                 </button>
               </div>
             </header>
+
+            {showThreadSearch && (
+              <div className="dm-wallpaper-bar" style={{ gap: '6px' }}>
+                <Search size={14} color="var(--text-muted)" />
+                <input
+                  type="search"
+                  placeholder="Search messages in this chat..."
+                  value={threadSearch}
+                  onChange={(e) => setThreadSearch(e.target.value)}
+                  style={{ flex: 1, fontSize: '0.84rem', padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--surface)' }}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="btn-icon-close"
+                  onClick={() => {
+                    setShowThreadSearch(false);
+                    setThreadSearch('');
+                  }}
+                  aria-label="Close search"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
 
             {showWallpaperPicker && (
               <div className="dm-wallpaper-bar">
@@ -540,7 +598,9 @@ export default function MessagesSection({
                   No messages yet. Say hi to {activePeer?.fullName}!
                 </div>
               ) : (
-                messages.map((m) => {
+                messages
+                  .filter((m) => !threadSearch.trim() || (m.text || '').toLowerCase().includes(threadSearch.trim().toLowerCase()))
+                  .map((m) => {
                   const isMine = String(m.sender) === meId;
                   return (
                     <div key={m._id} className={`dm-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
@@ -578,7 +638,10 @@ export default function MessagesSection({
                           </>
                         )}
                         <div className="dm-bubble-meta">
-                          <span>{formatTime(m.deliveredAt || m.createdAt)}</span>
+                          <span>
+                            {formatTime(m.deliveredAt || m.createdAt)}
+                            {m.isEdited && !m.isDeletedForEveryone ? ' · edited' : ''}
+                          </span>
                           {isMine && !m.isDeletedForEveryone && (
                             m.readAt ? (
                               <CheckCheck size={13} className="dm-tick read" title={`Read at ${formatTime(m.readAt)}`} />
@@ -587,6 +650,31 @@ export default function MessagesSection({
                             ) : (
                               <Check size={13} className="dm-tick" title="Sent" />
                             )
+                          )}
+                          {!m.isDeletedForEveryone && isMine && m.text && (
+                            <button
+                              type="button"
+                              className="dm-msg-del-btn"
+                              onClick={() => {
+                                setEditingMsgId(m._id);
+                                setText(m.text || '');
+                              }}
+                              title="Edit message"
+                              aria-label="Edit message"
+                            >
+                              <Edit3 size={11} />
+                            </button>
+                          )}
+                          {!m.isDeletedForEveryone && !isMine && (
+                            <button
+                              type="button"
+                              className="dm-msg-del-btn"
+                              onClick={() => setReportMsgId(m._id)}
+                              title="Report message"
+                              aria-label="Report message"
+                            >
+                              <Flag size={11} />
+                            </button>
                           )}
                           {!m.isDeletedForEveryone && (
                             <button
@@ -618,6 +706,22 @@ export default function MessagesSection({
               </div>
             )}
 
+            {editingMsgId && (
+              <div className="dm-pending-att" style={{ justifyContent: 'space-between' }}>
+                <span className="dm-pending-name"><Edit3 size={13} /> Editing message</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMsgId(null);
+                    setText('');
+                  }}
+                  aria-label="Cancel editing"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
             <form onSubmit={handleSend} className="dm-composer">
               <button
                 type="button"
@@ -637,9 +741,16 @@ export default function MessagesSection({
               />
               <input
                 type="text"
-                placeholder="Write a message..."
+                placeholder={editingMsgId ? 'Edit your message...' : 'Write a message...'}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setText(val);
+                  if (activeConvId && !editingMsgId && Date.now() - typingTimerRef.current > 3000) {
+                    typingTimerRef.current = Date.now();
+                    sendTypingPing(activeConvId, Boolean(val.trim()), { token });
+                  }
+                }}
                 maxLength={4000}
                 className="dm-composer-input"
               />
@@ -647,7 +758,7 @@ export default function MessagesSection({
                 type="submit"
                 className="btn-primary btn-sm"
                 disabled={sending || (!text.trim() && !attachment)}
-                aria-label="Send message"
+                aria-label={editingMsgId ? 'Save edited message' : 'Send message'}
               >
                 <Send size={15} />
               </button>
@@ -665,6 +776,15 @@ export default function MessagesSection({
           />
         </div>
       )}
+
+      <ReportModal
+        isOpen={Boolean(reportMsgId)}
+        onClose={() => setReportMsgId(null)}
+        contentType="message"
+        contentId={reportMsgId}
+        token={token}
+        user={user}
+      />
     </div>
   );
 }

@@ -38,7 +38,7 @@ const ANNOUNCEMENT_CATEGORIES = [
 
 const ANNOUNCEMENT_PRIORITIES = ['normal', 'urgent', 'critical'];
 
-const REPORT_CONTENT_TYPES = ['post', 'comment', 'material', 'user'];
+const REPORT_CONTENT_TYPES = ['post', 'comment', 'material', 'user', 'message'];
 
 const REPORT_REASONS = [
   'misinformation',

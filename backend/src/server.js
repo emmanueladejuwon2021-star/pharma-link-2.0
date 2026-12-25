@@ -7,13 +7,13 @@ async function startServer() {
     try {
       await connectDatabase();
       const dbStatus = getDatabaseStatus();
-      console.log(`[PharmaLink API] Database connected (${dbStatus.mode}): ${dbStatus.url}`);
+      console.log(`[BD-Pharm API] Database connected (${dbStatus.mode}): ${dbStatus.url}`);
     } catch (dbErr) {
       console.warn(`[Warning] Database not available (${dbErr.message}). API running in detached DB mode.`);
     }
 
     const server = app.listen(config.port, '0.0.0.0', () => {
-      console.log(`[PharmaLink API] Server running in ${config.env} mode on http://0.0.0.0:${config.port}`);
+      console.log(`[BD-Pharm API] Server running in ${config.env} mode on http://0.0.0.0:${config.port}`);
     });
 
     const shutdown = async (signal) => {

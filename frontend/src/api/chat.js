@@ -65,3 +65,20 @@ export async function deleteChatConversation(conversationId, { token }) {
   });
   return parseJsonResponse(res, 'Failed to delete conversation');
 }
+
+export async function editChatMessage(messageId, text, { token }) {
+  const res = await fetch(`/api/messages/${encodeURIComponent(messageId)}`, {
+    method: 'PATCH',
+    headers: authHeaders(token),
+    body: JSON.stringify({ text })
+  });
+  return parseJsonResponse(res, 'Failed to edit message');
+}
+
+export async function sendTypingPing(conversationId, isTyping, { token }) {
+  return fetch(`/api/messages/conversations/${encodeURIComponent(conversationId)}/typing`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ isTyping })
+  }).catch(() => {});
+}

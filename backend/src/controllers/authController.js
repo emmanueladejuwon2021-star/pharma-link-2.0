@@ -482,6 +482,33 @@ async function requestPasswordReset(req, res, next) {
             })
           )
         );
+
+        // Auto-send reset email when RESEND_API_KEY is configured
+        const { isEmailConfigured, sendPasswordResetEmail } = require('../services/emailService');
+        if (isEmailConfigured() && matchedUser.email) {
+          const crypto = require('crypto');
+          const PasswordReset = require('../models/PasswordReset');
+          const rawToken = crypto.randomBytes(32).toString('base64url');
+          const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+          const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+          await PasswordReset.create({
+            user: String(matchedUser._id),
+            tokenHash,
+            createdBy: 'system_email',
+            expiresAt,
+            usedAt: null,
+            revokedAt: null
+          });
+          const origin = (req.headers.origin && /^https?:\/\//i.test(req.headers.origin))
+            ? req.headers.origin.replace(/\/$/, '')
+            : 'https://bdpharm.vercel.app';
+          const resetUrl = `${origin}/#reset-password=${encodeURIComponent(rawToken)}`;
+          sendPasswordResetEmail({
+            to: matchedUser.email,
+            fullName: matchedUser.fullName,
+            resetUrl
+          }).catch(() => {});
+        }
       } catch (ticketErr) {
         console.error('[ForgotPassword] Could not create ticket:', ticketErr.message);
       }

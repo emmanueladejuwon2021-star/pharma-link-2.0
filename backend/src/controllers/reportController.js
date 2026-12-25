@@ -34,7 +34,7 @@ async function createReport(req, res, next) {
     if (!isValidReportContentType(contentType)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid contentType. Must be one of: post, comment, material, user.'
+        message: 'Invalid contentType. Must be one of: post, comment, material, user, message.'
       });
     }
 
@@ -65,6 +65,10 @@ async function createReport(req, res, next) {
     } else if (contentType === 'user') {
       const exists = await User.findById(contentId);
       if (!exists) return res.status(404).json({ success: false, message: 'Target student not found.' });
+    } else if (contentType === 'message') {
+      const Message = require('../models/Message');
+      const exists = await Message.findById(contentId);
+      if (!exists) return res.status(404).json({ success: false, message: 'Target message not found.' });
     }
 
     // Check for existing pending report by same reporter
