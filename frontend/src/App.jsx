@@ -71,23 +71,49 @@ export default function App() {
   });
 
   useEffect(() => {
-    const syncHash = () => {
+    const applyHashRoute = (hashValue) => {
       try {
-        const inviteMatch = window.location.hash.match(/^#admin-invite=([A-Za-z0-9_-]+)$/);
+        const h = hashValue || window.location.hash || '';
+        const inviteMatch = h.match(/^#admin-invite=([A-Za-z0-9_-]+)$/);
         if (inviteMatch) {
           setAdminInviteToken(inviteMatch[1]);
           window.history.replaceState(null, '', '#home');
           return;
         }
-        const m = window.location.hash.match(/^#post\/([^/?#]+)$/);
+        const m = h.match(/^#post\/([^/?#]+)$/);
         if (m) {
           setSelectedPostId(decodeURIComponent(m[1]));
           setActiveView('feed');
+          return;
         }
+        if (h === '#messages') setActiveView('messages');
+        else if (h === '#vault') setActiveView('vault');
+        else if (h === '#pans') setActiveView('pans');
+        else if (h === '#feed') setActiveView('feed');
       } catch (_) {}
     };
+
+    applyHashRoute(window.location.hash);
+
+    const syncHash = () => applyHashRoute(window.location.hash);
     window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
+
+    const onSwMessage = (event) => {
+      if (event.data?.type === 'BDPHARM_NAVIGATE' && event.data?.url) {
+        const hashIdx = event.data.url.indexOf('#');
+        if (hashIdx >= 0) applyHashRoute(event.data.url.slice(hashIdx));
+      }
+    };
+    if (navigator?.serviceWorker?.addEventListener) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      window.removeEventListener('hashchange', syncHash);
+      if (navigator?.serviceWorker?.removeEventListener) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
   }, []);
 
   const openPostInFeed = (postId) => {

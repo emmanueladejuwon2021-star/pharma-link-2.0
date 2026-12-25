@@ -98,6 +98,7 @@ app.use('/api/gamification', gamificationRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/messages', require('./routes/chatRoutes'));
+app.use('/api/push', require('./routes/pushRoutes'));
 
 // Serve built frontend SPA when available outside unit test environment
 const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');

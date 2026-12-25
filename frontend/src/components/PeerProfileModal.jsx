@@ -11,11 +11,15 @@ import {
   Eye,
   Heart,
   MessageSquare,
+  Repeat2,
+  Bookmark,
+  Share2,
   ExternalLink,
   Loader2,
   Lock
 } from 'lucide-react';
 import { getUserProfile, toggleFollowUser, fetchUserPosts } from '../api/profile';
+import { toggleLikePost, toggleReLinkPost, toggleBookmarkPost } from '../api/posts';
 
 function formatJoinDate(val) {
   if (!val) return '';
@@ -47,10 +51,11 @@ export default function PeerProfileModal({
   const peerId = peer?._id || peer?.id;
   const [profile, setProfile] = useState(peer || null);
   const [loadingProfile, setLoadingProfile] = useState(false);
-  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'media'
+  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'media' | 'likes'
   const [posts, setPosts] = useState([]);
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
+  const [copiedPostId, setCopiedPostId] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -72,7 +77,7 @@ export default function PeerProfileModal({
   useEffect(() => {
     if (!peerId || !token) return;
     setLoadingPosts(true);
-    fetchUserPosts(token, peerId, { mediaOnly: activeTab === 'media', limit: 20 })
+    fetchUserPosts(token, peerId, { tab: activeTab, limit: 25 })
       .then((data) => {
         setPosts(data.posts || []);
       })
@@ -114,6 +119,85 @@ export default function PeerProfileModal({
       setError(err.message || 'Could not update follow status.');
     } finally {
       setFollowBusy(false);
+    }
+  };
+
+  const handleToggleLike = async (e, postId) => {
+    e.stopPropagation();
+    if (!token) return;
+    try {
+      const data = await toggleLikePost(token, postId);
+      setPosts((prev) =>
+        prev.map((p) => {
+          if (String(p._id) !== String(postId)) return p;
+          const nextLiked = Boolean(data.liked ?? data.hasLiked ?? !p.hasLiked);
+          const nextCount = typeof data.likesCount === 'number'
+            ? data.likesCount
+            : Math.max(0, (Number(p.likesCount) || 0) + (nextLiked ? 1 : -1));
+          return { ...p, hasLiked: nextLiked, likesCount: nextCount };
+        })
+      );
+    } catch (err) {
+      setError(err.message || 'Could not update like.');
+    }
+  };
+
+  const handleToggleReLink = async (e, postId) => {
+    e.stopPropagation();
+    if (!token) return;
+    try {
+      const data = await toggleReLinkPost(token, postId);
+      setPosts((prev) =>
+        prev.map((p) => {
+          if (String(p._id) !== String(postId)) return p;
+          const nextReLinked = Boolean(data.relinked ?? data.hasReLinked ?? !p.hasReLinked);
+          const nextCount = typeof data.relinksCount === 'number'
+            ? data.relinksCount
+            : Math.max(0, (Number(p.relinksCount) || 0) + (nextReLinked ? 1 : -1));
+          return { ...p, hasReLinked: nextReLinked, relinksCount: nextCount };
+        })
+      );
+    } catch (err) {
+      setError(err.message || 'Could not re-link post.');
+    }
+  };
+
+  const handleToggleBookmark = async (e, postId) => {
+    e.stopPropagation();
+    if (!token) return;
+    try {
+      const data = await toggleBookmarkPost(token, postId);
+      setPosts((prev) =>
+        prev.map((p) => {
+          if (String(p._id) !== String(postId)) return p;
+          const nextBookmarked = Boolean(data.bookmarked ?? data.hasBookmarked ?? !p.hasBookmarked);
+          return { ...p, hasBookmarked: nextBookmarked };
+        })
+      );
+    } catch (err) {
+      setError(err.message || 'Could not update bookmark.');
+    }
+  };
+
+  const handleSharePost = async (e, post) => {
+    e.stopPropagation();
+    const url = `${window.location.origin}/#post/${post._id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: post.title || `Post by ${post.author?.fullName || displayName}`,
+          text: (post.content || '').slice(0, 120),
+          url
+        });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setCopiedPostId(post._id);
+        setTimeout(() => setCopiedPostId((id) => (id === post._id ? null : id)), 2000);
+      }
+    } catch {
+      // User dismissed share sheet
     }
   };
 
@@ -290,6 +374,15 @@ export default function PeerProfileModal({
             >
               Media
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'likes'}
+              className={`x-profile-tab ${activeTab === 'likes' ? 'active' : ''}`}
+              onClick={() => setActiveTab('likes')}
+            >
+              Likes
+            </button>
           </div>
 
           {error && <div className="alert-box error" style={{ marginTop: '10px' }}>{error}</div>}
@@ -302,56 +395,137 @@ export default function PeerProfileModal({
               </div>
             ) : posts.length === 0 ? (
               <div className="support-empty">
-                {activeTab === 'media' ? 'No photos or videos posted yet.' : 'No posts yet.'}
+                {activeTab === 'media'
+                  ? 'No photos or videos posted yet.'
+                  : activeTab === 'likes'
+                  ? 'No liked posts yet.'
+                  : 'No posts yet.'}
               </div>
             ) : (
-              posts.map((post) => (
-                <article
-                  key={post._id}
-                  className="x-profile-post-card"
-                  onClick={() => {
-                    if (onOpenPost) {
-                      onOpenPost(post._id);
-                      onClose();
-                    }
-                  }}
-                >
-                  {post.title && <div className="x-post-title">{post.title}</div>}
-                  <p className="x-post-text">{post.content}</p>
-                  {Array.isArray(post.media) && post.media.length > 0 && (
-                    <div className="x-post-media-grid">
-                      {post.media.slice(0, 4).map((m, idx) =>
-                        m.type === 'video' ? (
-                          <video
-                            key={idx}
-                            src={m.url}
-                            controls
-                            playsInline
-                            preload="metadata"
-                            className="x-post-media-item"
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                        ) : (
-                          <img
-                            key={idx}
-                            src={m.url}
-                            alt={m.name || 'Post media'}
-                            className="x-post-media-item"
-                          />
-                        )
+              posts.map((post) => {
+                const postAuthor = post.author && typeof post.author === 'object' ? post.author : profile;
+                const authorName = postAuthor?.fullName || displayName;
+                const repliesCount = Number(post.repliesCount ?? post.commentsCount) || 0;
+                const relinksCount = Number(post.relinksCount) || 0;
+                const likesCount = Number(post.likesCount) || 0;
+                const viewsCount = Number(post.viewsCount) || 0;
+                return (
+                  <article
+                    key={post._id}
+                    className="x-profile-post-card"
+                    onClick={() => {
+                      if (onOpenPost) {
+                        onOpenPost(post._id);
+                        onClose();
+                      }
+                    }}
+                  >
+                    <div className="x-post-author-row">
+                      <span className="x-post-author-name">{authorName}</span>
+                      {postAuthor?.verificationStatus === 'verified' && (
+                        <CheckCircle2 size={12} color="var(--success, #16a34a)" />
                       )}
+                      {postAuthor?.level && (
+                        <span className="x-post-author-meta">· {postAuthor.level}</span>
+                      )}
+                      <span className="x-post-date">
+                        {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : ''}
+                      </span>
                     </div>
-                  )}
-                  <div className="x-post-metrics">
-                    <span><Heart size={12} /> {post.likesCount || 0}</span>
-                    <span><MessageSquare size={12} /> {post.commentsCount || 0}</span>
-                    <span><Eye size={12} /> {post.viewsCount || 0}</span>
-                    <span className="x-post-date">
-                      {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : ''}
-                    </span>
-                  </div>
-                </article>
-              ))
+                    {post.title && <div className="x-post-title">{post.title}</div>}
+                    <p className="x-post-text">{post.content}</p>
+                    {Array.isArray(post.media) && post.media.length > 0 && (
+                      <div className="x-post-media-grid">
+                        {post.media.slice(0, 4).map((m, idx) =>
+                          m.type === 'video' ? (
+                            <video
+                              key={idx}
+                              src={m.url}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="x-post-media-item"
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          ) : (
+                            <img
+                              key={idx}
+                              src={m.url}
+                              alt={m.name || 'Post media'}
+                              className="x-post-media-item"
+                            />
+                          )
+                        )}
+                      </div>
+                    )}
+                    <div className="x-post-actions-bar">
+                      <button
+                        type="button"
+                        className="x-post-action-btn"
+                        aria-label="Reply to post"
+                        title="Reply / view thread"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onOpenPost) {
+                            onOpenPost(post._id);
+                            onClose();
+                          }
+                        }}
+                      >
+                        <MessageSquare size={14} /> <span>{repliesCount}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`x-post-action-btn ${post.hasReLinked ? 'active-relink' : ''}`}
+                        aria-label="Re-link post"
+                        aria-pressed={Boolean(post.hasReLinked)}
+                        title="Re-link"
+                        onClick={(e) => handleToggleReLink(e, post._id)}
+                      >
+                        <Repeat2 size={14} /> <span>{relinksCount}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`x-post-action-btn ${post.hasLiked ? 'active-like' : ''}`}
+                        aria-label="Like post"
+                        aria-pressed={Boolean(post.hasLiked)}
+                        title="Like"
+                        onClick={(e) => handleToggleLike(e, post._id)}
+                      >
+                        <Heart size={14} fill={post.hasLiked ? 'currentColor' : 'none'} /> <span>{likesCount}</span>
+                      </button>
+
+                      <span className="x-post-action-stat" title="Unique views">
+                        <Eye size={14} /> <span>{viewsCount}</span>
+                      </span>
+
+                      <button
+                        type="button"
+                        className={`x-post-action-btn ${post.hasBookmarked ? 'active-bookmark' : ''}`}
+                        aria-label="Bookmark post"
+                        aria-pressed={Boolean(post.hasBookmarked)}
+                        title="Bookmark"
+                        onClick={(e) => handleToggleBookmark(e, post._id)}
+                      >
+                        <Bookmark size={14} fill={post.hasBookmarked ? 'currentColor' : 'none'} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="x-post-action-btn"
+                        aria-label="Share post"
+                        title="Share link"
+                        onClick={(e) => handleSharePost(e, post)}
+                      >
+                        <Share2 size={14} />
+                        {copiedPostId === post._id && <span style={{ fontSize: '0.7rem' }}>Copied</span>}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })
             )}
           </div>
         </div>

@@ -177,6 +177,18 @@ export default function MessagesSection({
   }, [messages.length, activeConvId]);
 
   useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    if (activeConvId) {
+      document.body.classList.add('dm-fullscreen-open');
+    } else {
+      document.body.classList.remove('dm-fullscreen-open');
+    }
+    return () => {
+      document.body.classList.remove('dm-fullscreen-open');
+    };
+  }, [activeConvId]);
+
+  useEffect(() => {
     if (!showNewChat || !token) return;
     const timer = setTimeout(() => {
       listStudentDirectory(token, { search: peerSearch.trim(), limit: 15 })

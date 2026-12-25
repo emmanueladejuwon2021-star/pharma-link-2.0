@@ -221,15 +221,18 @@ async function listStudentDirectory(req, res, next) {
 }
 
 /**
- * Get real past posts (and optional media-only filter) for a user profile
- * GET /api/profile/:id/posts?mediaOnly=true&page=1&limit=20
+ * Get real past posts, media, or liked posts for a user profile (Twitter/X style)
+ * GET /api/profile/:id/posts?tab=posts|media|likes&mediaOnly=true&page=1&limit=20
  */
 async function getUserPosts(req, res, next) {
   try {
     const Post = require('../models/Post');
     const Like = require('../models/Like');
+    const ReLink = require('../models/ReLink');
+    const Bookmark = require('../models/Bookmark');
     const { id } = req.params;
-    const mediaOnly = req.query.mediaOnly === 'true';
+    const rawTab = String(req.query.tab || (req.query.mediaOnly === 'true' ? 'media' : 'posts')).toLowerCase();
+    const tab = ['posts', 'media', 'likes'].includes(rawTab) ? rawTab : 'posts';
     const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limitNum = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 20));
 
@@ -242,31 +245,54 @@ async function getUserPosts(req, res, next) {
       return res.status(404).json({ success: false, message: 'Student profile not found.' });
     }
 
-    let posts = await Post.find({ author: id, isDeleted: false })
-      .sort({ createdAt: -1 })
-      .populate('author', 'fullName level department verificationStatus role avatar isSuperAdmin');
+    let posts = [];
+    if (tab === 'likes') {
+      const userLikes = await Like.find({ user: id, targetType: 'Post' }).sort({ createdAt: -1 });
+      const likedIds = userLikes.map((l) => String(l.targetId));
+      if (likedIds.length > 0) {
+        const fetched = await Post.find({ _id: { $in: likedIds }, isDeleted: false })
+          .populate('author', 'fullName level department verificationStatus role avatar isSuperAdmin');
+        const mapById = new Map(fetched.map((p) => [String(p._id), p]));
+        posts = likedIds.map((pid) => mapById.get(pid)).filter(Boolean);
+      }
+    } else {
+      posts = await Post.find({ author: id, isDeleted: false })
+        .sort({ createdAt: -1 })
+        .populate('author', 'fullName level department verificationStatus role avatar isSuperAdmin');
 
-    if (mediaOnly) {
-      posts = posts.filter((p) => Array.isArray(p.media) && p.media.length > 0);
+      if (tab === 'media') {
+        posts = posts.filter((p) => Array.isArray(p.media) && p.media.length > 0);
+      }
     }
 
     const total = posts.length;
     const slice = posts.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+    const postIds = slice.map((p) => p._id);
 
     let likedSet = new Set();
-    if (req.user && slice.length > 0) {
-      const likes = await Like.find({
-        user: req.user._id,
-        targetType: 'post',
-        targetId: { $in: slice.map((p) => p._id) }
-      });
+    let relinkedSet = new Set();
+    let bookmarkedSet = new Set();
+    if (req.user && postIds.length > 0) {
+      const [likes, relinks, bookmarks] = await Promise.all([
+        Like.find({ user: req.user._id, targetType: 'Post', targetId: { $in: postIds } }),
+        ReLink.find({ user: req.user._id, post: { $in: postIds } }),
+        Bookmark.find({ user: req.user._id, post: { $in: postIds } })
+      ]);
       likedSet = new Set(likes.map((l) => String(l.targetId)));
+      relinkedSet = new Set(relinks.map((r) => String(r.post)));
+      bookmarkedSet = new Set(bookmarks.map((b) => String(b.post)));
     }
 
     const formatted = slice.map((p) => {
-      const obj = typeof p.toObject === 'function' ? p.toObject() : { ...p };
+      const obj = typeof p.toSafePost === 'function' ? p.toSafePost(req.user?._id) : { ...p };
+      const pid = String(obj._id);
       obj.viewsCount = Number(obj.viewsCount) || 0;
-      obj.isLiked = likedSet.has(String(obj._id));
+      obj.likesCount = Number(obj.likesCount) || 0;
+      obj.repliesCount = Number(obj.repliesCount ?? obj.commentsCount) || 0;
+      obj.relinksCount = Number(obj.relinksCount) || 0;
+      obj.hasLiked = likedSet.has(pid);
+      obj.hasReLinked = relinkedSet.has(pid);
+      obj.hasBookmarked = bookmarkedSet.has(pid);
       obj.media = Array.isArray(obj.media) ? obj.media : [];
       return obj;
     });

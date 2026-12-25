@@ -3995,7 +3995,7 @@ body {
 
 .x-profile-tabs {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid var(--border);
   margin: 0 -18px;
 }
@@ -4683,6 +4683,125 @@ body {
   .dm-bubble {
     max-width: 88%;
   }
+}
+
+/* True full-screen active chat thread covering top & bottom navbars */
+body.dm-fullscreen-open {
+  overflow: hidden;
+}
+
+.dm-shell.has-active .dm-thread-pane {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+  border: none;
+  background: var(--surface, #ffffff);
+  display: flex;
+  flex-direction: column;
+}
+
+.dm-shell.has-active .dm-back-btn {
+  display: inline-flex;
+}
+
+.dm-shell.has-active .dm-thread-head {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.dm-shell.has-active .dm-composer {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* Twitter/X-style interactive profile post cards */
+.x-post-author-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.x-post-author-name {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.x-post-author-meta {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.x-post-author-row .x-post-date {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.x-post-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.x-post-action-btn,
+.x-post-action-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  padding: 5px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.x-post-action-stat {
+  cursor: default;
+}
+
+.x-post-action-btn:hover {
+  background: rgba(15, 118, 110, 0.08);
+  color: var(--primary);
+}
+
+.x-post-action-btn.active-like {
+  color: #e11d48;
+}
+
+.x-post-action-btn.active-like:hover {
+  background: rgba(225, 29, 72, 0.1);
+}
+
+.x-post-action-btn.active-relink {
+  color: #16a34a;
+}
+
+.x-post-action-btn.active-relink:hover {
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.x-post-action-btn.active-bookmark {
+  color: var(--primary);
+}
+
+.pwa-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 

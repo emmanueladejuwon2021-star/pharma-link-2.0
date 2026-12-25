@@ -1,7 +1,16 @@
 const Notification = require('../models/Notification');
+const { sendPushToUser } = require('../services/pushService');
+
+function resolveNotificationUrl({ post, material, announcement, type }) {
+  if (post) return `/#post/${post}`;
+  if (material) return '/#vault';
+  if (announcement) return '/#pans';
+  if (String(type || '').startsWith('verification')) return '/#feed';
+  return '/#feed';
+}
 
 /**
- * Internal helper to dispatch in-app notifications
+ * Internal helper to dispatch in-app and Web Push notifications
  */
 async function sendNotification({
   recipient,
@@ -27,7 +36,17 @@ async function sendNotification({
       announcement
     });
 
-    return await notification.save();
+    const saved = await notification.save();
+
+    // Fire-and-forget outside-app Web Push notification
+    sendPushToUser(recipient, {
+      title: 'BD-Pharm',
+      body: message || 'You have a new notification.',
+      url: resolveNotificationUrl({ post, material, announcement, type }),
+      tag: `bdpharm-${type || 'notif'}-${post || material || announcement || saved?._id || 'general'}`
+    }).catch(() => {});
+
+    return saved;
   } catch (error) {
     console.error('Failed to dispatch notification:', error);
     return null;

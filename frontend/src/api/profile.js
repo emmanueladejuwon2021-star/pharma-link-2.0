@@ -107,9 +107,9 @@ export async function fetchFollowStatus(token, userId) {
   return data;
 }
 
-export async function fetchUserPosts(token, userId, { mediaOnly = false, page = 1, limit = 20 } = {}) {
+export async function fetchUserPosts(token, userId, { tab = 'posts', mediaOnly = false, page = 1, limit = 20 } = {}) {
   const params = new URLSearchParams();
-  if (mediaOnly) params.set('mediaOnly', 'true');
+  params.set('tab', mediaOnly ? 'media' : tab);
   params.set('page', String(page));
   params.set('limit', String(limit));
   const res = await fetch(`${API_BASE}/profile/${userId}/posts?${params.toString()}`, {

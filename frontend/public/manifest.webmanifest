@@ -1,0 +1,26 @@
+{
+  "name": "BD-Pharm | UNILAG Faculty of Pharmacy",
+  "short_name": "BD-Pharm",
+  "description": "Private academic and social network for verified UNILAG Faculty of Pharmacy students.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafc",
+  "theme_color": "#047857",
+  "categories": ["education", "social"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

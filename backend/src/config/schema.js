@@ -27,7 +27,8 @@ const TABLES = [
   'admin_invites',
   'post_views',
   'conversations',
-  'messages'
+  'messages',
+  'push_subscriptions'
 ];
 
 async function dropLegacyIncompatibleTables(db) {

@@ -190,6 +190,31 @@ async function createPost(req, res, next) {
     // Populate author details for immediate client rendering
     await newPost.populate('author', 'fullName level department verificationStatus role avatar matricNumber');
 
+    // Notify followers outside the app via Web Push (non-blocking)
+    try {
+      const Follow = require('../models/Follow');
+      const { sendPushToUsers } = require('../services/pushService');
+      const snippet = newPost.content.length > 100
+        ? `${newPost.content.slice(0, 97)}...`
+        : newPost.content;
+      Follow.find({ following: user._id })
+        .then((follows) => {
+          const followerIds = (follows || [])
+            .map((f) => f.follower)
+            .filter((fid) => fid && String(fid) !== String(user._id));
+          if (followerIds.length === 0) return null;
+          return sendPushToUsers(followerIds, {
+            title: `New post from ${user.fullName || 'BD-Pharm'}`,
+            body: snippet || 'Tap to view the new post on BD-Pharm.',
+            url: `/#post/${newPost._id}`,
+            tag: `bdpharm-post-${newPost._id}`
+          });
+        })
+        .catch(() => {});
+    } catch {
+      // Non-blocking
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Post published successfully to BD-Pharm network.',

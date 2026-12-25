@@ -333,6 +333,22 @@ async function sendMessage(req, res, next) {
     conv.lastMessageAt = now;
     await conv.save();
 
+    // Send outside-app Web Push notification to recipient
+    try {
+      const { sendPushToUser } = require('../services/pushService');
+      const preview = conv.lastMessageText.length > 110
+        ? `${conv.lastMessageText.slice(0, 107)}...`
+        : conv.lastMessageText;
+      sendPushToUser(peerId, {
+        title: `New message from ${me.fullName || 'a student'}`,
+        body: preview || 'Open BD-Pharm to view this message.',
+        url: '/#messages',
+        tag: `bdpharm-dm-${conv._id}`
+      }).catch(() => {});
+    } catch {
+      // Non-blocking
+    }
+
     return res.status(201).json({
       success: true,
       message: formatMessageForViewer(message, me, peer)
