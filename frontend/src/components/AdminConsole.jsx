@@ -49,6 +49,7 @@ import {
   deleteCourse
 } from '../api/academic';
 import AnalyticsPanel from './AnalyticsPanel';
+import AdminInvitesPanel from './AdminInvitesPanel';
 import { exportToCsv } from '../utils/exportCsv';
 
 const LEVELS = ['200L', '300L', '400L', '500L'];
@@ -56,6 +57,7 @@ const DEPARTMENTS = ['CPH', 'PCH', 'PCT', 'PCG', 'PCL'];
 
 const SECONDARY_TOOL_LABELS = {
   support: 'Support',
+  invites: 'Admin Invites',
   academic: 'Courses & Sessions',
   broadcast: 'Broadcast',
   audit: 'Audit Log'
@@ -891,6 +893,22 @@ export default function AdminConsole({
                     <span className="admin-tools-item-text">
                       <span className="admin-tools-item-label">Broadcast Alert</span>
                       <span className="admin-tools-item-desc">Notify a level or department</span>
+                    </span>
+                  </button>
+                )}
+
+                {(isAdmin || isPreview) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => selectTab('invites')}
+                    className={`admin-tools-item ${activeTab === 'invites' ? 'is-active' : ''}`}
+                    data-testid="admin-tab-invites"
+                  >
+                    <Users size={15} />
+                    <span className="admin-tools-item-text">
+                      <span className="admin-tools-item-label">Admin Invites</span>
+                      <span className="admin-tools-item-desc">Create one-time WhatsApp invite links</span>
                     </span>
                   </button>
                 )}
@@ -2020,6 +2038,11 @@ export default function AdminConsole({
               </div>
             )}
           </div>
+        )}
+
+        {/* TAB: ONE-TIME ADMIN INVITE LINKS */}
+        {activeTab === 'invites' && (isAdmin || isPreview) && (
+          <AdminInvitesPanel token={token} isPreview={isPreview} />
         )}
 
         {/* TAB 8: ANALYTICS */}

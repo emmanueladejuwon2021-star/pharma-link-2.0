@@ -25,6 +25,7 @@ import MaterialsSection from './components/MaterialsSection';
 import AnnouncementsSection from './components/AnnouncementsSection';
 import AdminConsole from './components/AdminConsole';
 import AdminAccessModal from './components/AdminAccessModal';
+import AdminInviteScreen from './components/AdminInviteScreen';
 import WaitingListScreen from './components/WaitingListScreen';
 import SearchModal from './components/SearchModal';
 import NotificationsModal from './components/NotificationsModal';
@@ -55,10 +56,26 @@ export default function App() {
       return null;
     }
   });
+  const [adminInviteToken, setAdminInviteToken] = useState(() => {
+    try {
+      const m = window.location.hash.match(/^#admin-invite=([A-Za-z0-9_-]+)$/);
+      if (m) {
+        window.history.replaceState(null, '', '#home');
+        return m[1];
+      }
+    } catch (_) {}
+    return null;
+  });
 
   useEffect(() => {
     const syncHash = () => {
       try {
+        const inviteMatch = window.location.hash.match(/^#admin-invite=([A-Za-z0-9_-]+)$/);
+        if (inviteMatch) {
+          setAdminInviteToken(inviteMatch[1]);
+          window.history.replaceState(null, '', '#home');
+          return;
+        }
         const m = window.location.hash.match(/^#post\/([^/?#]+)$/);
         if (m) {
           setSelectedPostId(decodeURIComponent(m[1]));
@@ -523,7 +540,19 @@ export default function App() {
 
         {/* Content */}
         <main className="main-content">
-          {adminPreviewMode && !isStaff ? (
+          {adminInviteToken ? (
+            <AdminInviteScreen
+              inviteToken={adminInviteToken}
+              currentUser={user}
+              onAuthSuccess={(newToken, newUser) => {
+                setAdminInviteToken(null);
+                handleAuthSuccess(newToken, newUser);
+                setAdminPreviewMode(false);
+                setActiveView('admin');
+              }}
+              onClose={() => setAdminInviteToken(null)}
+            />
+          ) : adminPreviewMode && !isStaff ? (
             <AdminConsole
               token={null}
               currentUser={{ role: 'student', fullName: 'Preview Visitor' }}

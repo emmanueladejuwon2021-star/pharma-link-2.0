@@ -11,7 +11,15 @@ const {
   getAuditLogs,
   sendBroadcast
 } = require('../controllers/adminController');
+const {
+  createInvite,
+  listInvites,
+  revokeInvite,
+  validateInvite,
+  redeemInvite
+} = require('../controllers/adminInviteController');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { authLimiter } = require('../middleware/rateLimitMiddleware');
 
 const router = express.Router();
 
@@ -26,6 +34,13 @@ router.post('/verifications/:id/reject', requireAuth, requireRole('admin', 'mode
 router.get('/users', requireAuth, requireRole('admin', 'moderator'), listUsers);
 router.patch('/users/:id/role', requireAuth, requireRole('admin'), updateUserRole);
 router.patch('/users/:id/suspend', requireAuth, requireRole('admin'), toggleUserSuspension);
+
+// One-time Admin Invite Links (WhatsApp-ready)
+router.get('/invites', requireAuth, requireRole('admin'), listInvites);
+router.post('/invites', requireAuth, requireRole('admin'), createInvite);
+router.post('/invites/:id/revoke', requireAuth, requireRole('admin'), revokeInvite);
+router.get('/invites/validate/:token', authLimiter, validateInvite);
+router.post('/invites/redeem', authLimiter, redeemInvite);
 
 // Audit logs & targeted broadcast
 router.get('/audit-logs', requireAuth, requireRole('admin', 'moderator'), getAuditLogs);

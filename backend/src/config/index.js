@@ -54,6 +54,8 @@ const config = {
   tursoAuthToken: process.env.TURSO_AUTH_TOKEN || '',
   jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  superAdminEmail: String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase(),
+  superAdminPassword: String(process.env.SUPER_ADMIN_PASSWORD || ''),
   storage: {
     provider: (process.env.STORAGE_PROVIDER || 'local').toLowerCase(),
     localDir: process.env.UPLOAD_DIR || defaultLocalUploadDir,

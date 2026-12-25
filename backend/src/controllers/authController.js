@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const User = require('../models/User');
 const VerificationRequest = require('../models/VerificationRequest');
 const config = require('../config');
@@ -16,10 +17,28 @@ const {
 } = require('@pharmalink/shared');
 
 function getConfiguredAdminEmails() {
-  return String(process.env.ADMIN_EMAIL || '')
+  const fromAdminEnv = String(process.env.ADMIN_EMAIL || '')
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
+  const superEmail = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  if (superEmail && !fromAdminEnv.includes(superEmail)) {
+    fromAdminEnv.push(superEmail);
+  }
+  return fromAdminEnv;
+}
+
+function isSuperAdminEmail(email) {
+  const superEmail = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  if (!superEmail) return false;
+  return String(email || '').trim().toLowerCase() === superEmail;
+}
+
+function timingSafePasswordMatch(inputPassword, expectedPassword) {
+  if (!inputPassword || !expectedPassword) return false;
+  const a = crypto.createHash('sha256').update(String(inputPassword)).digest();
+  const b = crypto.createHash('sha256').update(String(expectedPassword)).digest();
+  return crypto.timingSafeEqual(a, b);
 }
 
 function isConfiguredAdminEmail(email) {
@@ -273,14 +292,55 @@ async function login(req, res, next) {
     }
 
     const cleanIdentifier = identifier.trim().toLowerCase();
+    const configuredSuperEmail = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+    const configuredSuperPassword = String(process.env.SUPER_ADMIN_PASSWORD || '');
+
+    // Guard 3 & 24: Super Admin login via env vars (timing-safe, requires >= 8 char password)
+    const isSuperEnvMatch =
+      Boolean(configuredSuperEmail) &&
+      configuredSuperPassword.length >= 8 &&
+      cleanIdentifier === configuredSuperEmail &&
+      timingSafePasswordMatch(password, configuredSuperPassword);
 
     // Support logging in via email or matric number
-    const user = await User.findOne({
+    let user = await User.findOne({
       $or: [
         { email: cleanIdentifier },
         { matricNumber: identifier.trim() }
       ]
     }).select('+password');
+
+    if (isSuperEnvMatch) {
+      if (!user) {
+        user = new User({
+          fullName: 'Super Admin',
+          email: configuredSuperEmail,
+          matricNumber: '000000001',
+          level: '500L',
+          password: configuredSuperPassword,
+          role: 'admin',
+          isSuperAdmin: true,
+          verificationStatus: VERIFICATION_STATUS.VERIFIED,
+          isSuspended: false
+        });
+      } else {
+        user.role = 'admin';
+        user.isSuperAdmin = true;
+        user.verificationStatus = VERIFICATION_STATUS.VERIFIED;
+        user.isSuspended = false;
+        user.password = configuredSuperPassword;
+      }
+      user.lastLoginAt = new Date();
+      await user.save({ validateBeforeSave: false });
+
+      const token = generateToken(user);
+      return res.status(200).json({
+        success: true,
+        message: 'Super Admin login successful.',
+        token,
+        user: user.toSafeObject()
+      });
+    }
 
     if (!user) {
       return res.status(401).json({
@@ -297,7 +357,11 @@ async function login(req, res, next) {
       });
     }
 
-    if (isConfiguredAdminEmail(user.email) && (user.role !== 'admin' || user.verificationStatus !== 'verified')) {
+    if (isSuperAdminEmail(user.email)) {
+      user.role = 'admin';
+      user.isSuperAdmin = true;
+      user.verificationStatus = VERIFICATION_STATUS.VERIFIED;
+    } else if (isConfiguredAdminEmail(user.email) && (user.role !== 'admin' || user.verificationStatus !== 'verified')) {
       user.role = 'admin';
       user.verificationStatus = 'verified';
     }
@@ -307,7 +371,7 @@ async function login(req, res, next) {
 
     const token = generateToken(user);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Login successful.',
       token,

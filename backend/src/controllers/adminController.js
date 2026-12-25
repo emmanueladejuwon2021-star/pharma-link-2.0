@@ -308,6 +308,13 @@ async function listUsers(req, res, next) {
   }
 }
 
+function isProtectedSuperAdmin(user) {
+  if (!user) return false;
+  if (user.isSuperAdmin) return true;
+  const superEmail = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  return Boolean(superEmail && String(user.email || '').trim().toLowerCase() === superEmail);
+}
+
 /**
  * Update User Role
  * PATCH /api/admin/users/:id/role
@@ -324,13 +331,23 @@ async function updateUserRole(req, res, next) {
       });
     }
 
-    const user = await User.findByIdAndUpdate(id, { $set: { role } }, { new: true });
-    if (!user) {
+    const existing = await User.findById(id);
+    if (!existing) {
       return res.status(404).json({
         success: false,
         message: 'User not found.'
       });
     }
+
+    // Guard 25: Protect Super Admin from demotion
+    if (isProtectedSuperAdmin(existing) && role !== USER_ROLES.ADMIN) {
+      return res.status(403).json({
+        success: false,
+        message: 'The Super Admin account cannot be demoted.'
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(id, { $set: { role } }, { new: true });
 
     await recordAudit({
       actor: req.user,
@@ -371,6 +388,14 @@ async function toggleUserSuspension(req, res, next) {
       return res.status(404).json({
         success: false,
         message: 'User not found.'
+      });
+    }
+
+    // Guard 25: Protect Super Admin from suspension
+    if (isProtectedSuperAdmin(user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'The Super Admin account cannot be suspended.'
       });
     }
 
