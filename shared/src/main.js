@@ -36,7 +36,11 @@ const {
   isValidAnnouncementCategory,
   isValidAnnouncementPriority,
   isValidReportContentType,
-  isValidReportReason
+  isValidReportReason,
+  normalizeFullName,
+  isValidFullName,
+  isValidStudentPhotoUrl,
+  isValidProofDocumentUrl
 } = require('./validation');
 
 module.exports = {
@@ -74,5 +78,9 @@ module.exports = {
   isValidAnnouncementCategory,
   isValidAnnouncementPriority,
   isValidReportContentType,
-  isValidReportReason
+  isValidReportReason,
+  normalizeFullName,
+  isValidFullName,
+  isValidStudentPhotoUrl,
+  isValidProofDocumentUrl
 };
