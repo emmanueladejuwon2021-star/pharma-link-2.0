@@ -14,14 +14,6 @@ import {
 import { parseJsonResponse } from '../api/http';
 import { processProofDocumentFile, processStudentPhotoFile } from '../utils/fileUpload';
 
-const DEPARTMENT_OPTIONS = [
-  { code: 'CPH', name: 'Clinical Pharmacy & Biopharmacy' },
-  { code: 'PCH', name: 'Pharmaceutical Chemistry' },
-  { code: 'PCT', name: 'Pharmaceutics & Pharm. Technology' },
-  { code: 'PCG', name: 'Pharmacognosy' },
-  { code: 'PCL', name: 'Pharmacology, Therapeutics & Toxicology' }
-];
-
 const DOC_TYPE_OPTIONS = [
   'Faculty ID Card',
   'UNILAG Student ID Card',
@@ -36,7 +28,6 @@ export default function AuthModal({ onAuthSuccess }) {
     email: '',
     matricNumber: '',
     level: '200L',
-    department: 'CPH',
     documentType: DOC_TYPE_OPTIONS[0],
     identifier: '',
     password: '',
@@ -120,10 +111,6 @@ export default function AuthModal({ onAuthSuccess }) {
         setError('Matric number must be exactly 9 digits.');
         return;
       }
-      if (!formData.department) {
-        setError('Please select your Faculty of Pharmacy department.');
-        return;
-      }
       if (!formData.documentType) {
         setError('Please choose your proof document type.');
         return;
@@ -156,7 +143,6 @@ export default function AuthModal({ onAuthSuccess }) {
             email,
             matricNumber,
             level: formData.level,
-            department: formData.department,
             documentType: formData.documentType,
             documentUrl: proofDocument.dataUrl,
             fileName: proofDocument.fileName,
@@ -340,23 +326,6 @@ export default function AuthModal({ onAuthSuccess }) {
                   <option value="500L">500L</option>
                 </select>
               </div>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="department">Faculty of Pharmacy Department *</label>
-              <select
-                id="department"
-                name="department"
-                value={formData.department}
-                onChange={handleChange}
-                required
-              >
-                {DEPARTMENT_OPTIONS.map((dept) => (
-                  <option key={dept.code} value={dept.code}>
-                    {dept.code} — {dept.name}
-                  </option>
-                ))}
-              </select>
             </div>
 
             <div className="form-group">

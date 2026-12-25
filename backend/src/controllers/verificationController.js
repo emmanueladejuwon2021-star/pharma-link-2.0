@@ -86,14 +86,9 @@ async function submitVerification(req, res, next) {
       });
     }
 
-    // Guard 6: Validate department if supplied or present on user
+    // Department is optional on verification submission
     const cleanDepartment = String(department || student.department || '').trim().toUpperCase();
-    if (!isValidDepartmentCode(cleanDepartment)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please select your valid UNILAG Faculty of Pharmacy department (CPH, PCH, PCT, PCG, or PCL).'
-      });
-    }
+    const validDepartment = isValidDepartmentCode(cleanDepartment) ? cleanDepartment : null;
 
     const previousRequest = await VerificationRequest.findOne({ user: student._id });
 
@@ -104,7 +99,7 @@ async function submitVerification(req, res, next) {
       fullName: student.fullName,
       email: student.email,
       level: student.level,
-      department: cleanDepartment,
+      department: validDepartment,
       documentType,
       documentUrl: cleanDocUrl,
       fileName: typeof fileName === 'string' && fileName.trim() ? fileName.trim().slice(0, 120) : 'verification_document',
@@ -121,7 +116,7 @@ async function submitVerification(req, res, next) {
 
     // Update student's verification status to pending
     student.verificationStatus = VERIFICATION_STATUS.PENDING;
-    student.department = cleanDepartment;
+    if (validDepartment) student.department = validDepartment;
     student.avatar = cleanPhotoUrl;
     await student.save();
 

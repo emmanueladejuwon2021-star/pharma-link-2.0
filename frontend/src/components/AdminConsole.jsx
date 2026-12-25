@@ -141,9 +141,17 @@ function formatRoleLabel(role) {
   return 'Student';
 }
 
-export default function AdminConsole({ token, currentUser }) {
+export default function AdminConsole({
+  token,
+  currentUser,
+  previewMode = false,
+  onRequestAdminLogin,
+  onExitPreview
+}) {
   const isStaff = currentUser && (currentUser.role === 'admin' || currentUser.role === 'moderator');
   const isAdmin = currentUser?.role === 'admin';
+  const isPreview = Boolean(previewMode && !isStaff);
+  const canViewConsole = isStaff || isPreview;
 
   const [activeTab, setActiveTab] = useState('verifications');
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -250,7 +258,7 @@ export default function AdminConsole({ token, currentUser }) {
   }, [toolsMenuOpen]);
 
   useEffect(() => {
-    if (!isStaff) return;
+    if (!isStaff || !token) return;
     loadMetrics();
     if (activeTab === 'verifications') loadVerifications();
     if (activeTab === 'users') loadUsers(1);
@@ -258,17 +266,17 @@ export default function AdminConsole({ token, currentUser }) {
     if (activeTab === 'audit') loadAuditLogs(1);
     if (activeTab === 'support') loadTickets();
     if (activeTab === 'academic') loadAcademic();
-  }, [activeTab, isStaff]);
+  }, [activeTab, isStaff, token]);
 
   useEffect(() => {
-    if (isStaff && activeTab === 'users') loadUsers(1);
+    if (isStaff && token && activeTab === 'users') loadUsers(1);
   }, [userLevel, userDept, userRole, userVerif, userSuspended]);
 
   useEffect(() => {
-    if (isStaff && activeTab === 'audit') loadAuditLogs(1);
+    if (isStaff && token && activeTab === 'audit') loadAuditLogs(1);
   }, [auditActionFilter]);
 
-  if (!isStaff) {
+  if (!canViewConsole) {
     return (
       <div className="card" data-testid="admin-access-denied">
         <div className="alert-box error admin-alert">
@@ -679,6 +687,39 @@ export default function AdminConsole({ token, currentUser }) {
 
   return (
     <div className="admin-shell" data-testid="admin-console">
+      {isPreview && (
+        <div
+          className="alert-box info"
+          data-testid="admin-preview-banner"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap',
+            marginBottom: '12px',
+            background: 'rgba(234, 179, 8, 0.12)',
+            border: '1px solid rgba(234, 179, 8, 0.35)',
+            color: 'var(--text-main)'
+          }}
+        >
+          <span style={{ fontSize: '0.85rem', lineHeight: 1.4 }}>
+            <strong>Preview Mode:</strong> You can explore the Admin Console layout here. Private student data and approve/reject actions require signing in as an admin.
+          </span>
+          <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+            {onRequestAdminLogin && (
+              <button type="button" className="btn-primary btn-sm" onClick={onRequestAdminLogin}>
+                Sign In as Admin
+              </button>
+            )}
+            {onExitPreview && (
+              <button type="button" className="btn-secondary btn-sm" onClick={onExitPreview}>
+                Exit Preview
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {/* Unified Header + KPI Strip + Single-Row Navigation */}
       <div className="admin-top-card">
         <div className="admin-header">

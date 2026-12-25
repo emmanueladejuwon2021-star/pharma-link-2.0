@@ -32,16 +32,20 @@ describe('Secret 7-tap admin access', () => {
     vi.restoreAllMocks();
   });
 
-  it('opens AdminAccessModal only on the 7th tap of the PANS logo badge', async () => {
+  it('opens Admin Console preview on the 7th tap of the PANS logo badge and offers Admin Sign-In', async () => {
     render(<App />);
     const badge = screen.getByTestId('logo-badge');
 
     for (let i = 0; i < 6; i += 1) {
       fireEvent.click(badge);
     }
-    expect(screen.queryByTestId('admin-access-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('admin-console')).not.toBeInTheDocument();
 
     fireEvent.click(badge);
+    expect(screen.getByTestId('admin-console')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-preview-banner')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Sign In as Admin/i }));
     expect(screen.getByTestId('admin-access-modal')).toBeInTheDocument();
   });
 

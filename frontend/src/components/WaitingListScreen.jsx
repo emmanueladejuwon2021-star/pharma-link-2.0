@@ -15,14 +15,6 @@ import {
 import { parseJsonResponse } from '../api/http';
 import { processProofDocumentFile, processStudentPhotoFile } from '../utils/fileUpload';
 
-const DEPARTMENT_OPTIONS = [
-  { code: 'CPH', name: 'Clinical Pharmacy & Biopharmacy' },
-  { code: 'PCH', name: 'Pharmaceutical Chemistry' },
-  { code: 'PCT', name: 'Pharmaceutics & Pharm. Technology' },
-  { code: 'PCG', name: 'Pharmacognosy' },
-  { code: 'PCL', name: 'Pharmacology, Therapeutics & Toxicology' }
-];
-
 const DOC_TYPE_OPTIONS = [
   'Faculty ID Card',
   'UNILAG Student ID Card',
@@ -39,7 +31,6 @@ export default function WaitingListScreen({
 }) {
   const [statusData, setStatusData] = useState(null);
   const [checking, setChecking] = useState(false);
-  const [department, setDepartment] = useState(user?.department || 'CPH');
   const [documentType, setDocumentType] = useState(DOC_TYPE_OPTIONS[0]);
   const [proofDocument, setProofDocument] = useState(null);
   const [studentPhoto, setStudentPhoto] = useState(null);
@@ -153,7 +144,6 @@ export default function WaitingListScreen({
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
-          department,
           documentType,
           documentUrl: proofDocument.dataUrl,
           fileName: proofDocument.fileName,
@@ -170,7 +160,7 @@ export default function WaitingListScreen({
         verificationStatus: 'pending',
         currentRequest: data.verificationRequest
       });
-      onUserUpdated({ ...user, verificationStatus: 'pending', department, avatar: studentPhoto.dataUrl });
+      onUserUpdated({ ...user, verificationStatus: 'pending', avatar: studentPhoto.dataUrl });
     } catch (err) {
       setError(err.message || 'Failed to resubmit verification details.');
     } finally {
@@ -321,35 +311,18 @@ export default function WaitingListScreen({
             Fix the issue mentioned above and upload clear, readable files.
           </p>
 
-          <div className="form-row">
-            <div className="form-group flex-1">
-              <label htmlFor="resubmit-dept">Department *</label>
-              <select
-                id="resubmit-dept"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                required
-              >
-                {DEPARTMENT_OPTIONS.map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {d.code} — {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group flex-1">
-              <label htmlFor="resubmit-doc-type">Proof Document Type *</label>
-              <select
-                id="resubmit-doc-type"
-                value={documentType}
-                onChange={(e) => setDocumentType(e.target.value)}
-                required
-              >
-                {DOC_TYPE_OPTIONS.map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-            </div>
+          <div className="form-group">
+            <label htmlFor="resubmit-doc-type">Proof Document Type *</label>
+            <select
+              id="resubmit-doc-type"
+              value={documentType}
+              onChange={(e) => setDocumentType(e.target.value)}
+              required
+            >
+              {DOC_TYPE_OPTIONS.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
           </div>
 
           <div className="form-group">

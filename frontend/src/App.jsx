@@ -96,6 +96,7 @@ export default function App() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isAdminAccessOpen, setIsAdminAccessOpen] = useState(false);
+  const [adminPreviewMode, setAdminPreviewMode] = useState(false);
   const [selectedPeer, setSelectedPeer] = useState(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const adminTapCountRef = useRef(0);
@@ -210,6 +211,7 @@ export default function App() {
     localStorage.removeItem('pharmalink_user');
     setToken(null);
     setUser(null);
+    setAdminPreviewMode(false);
     setActiveView('feed');
   };
 
@@ -231,9 +233,10 @@ export default function App() {
     if (adminTapCountRef.current >= 7) {
       adminTapCountRef.current = 0;
       if (isStaff) {
+        setAdminPreviewMode(false);
         setActiveView('admin');
       } else {
-        setIsAdminAccessOpen(true);
+        setAdminPreviewMode(true);
       }
       return;
     }
@@ -246,6 +249,7 @@ export default function App() {
 
   const handleAdminAuthSuccess = (newToken, newUser) => {
     handleAuthSuccess(newToken, newUser);
+    setAdminPreviewMode(false);
     setActiveView('admin');
   };
 
@@ -519,7 +523,15 @@ export default function App() {
 
         {/* Content */}
         <main className="main-content">
-          {!user ? (
+          {adminPreviewMode && !isStaff ? (
+            <AdminConsole
+              token={null}
+              currentUser={{ role: 'student', fullName: 'Preview Visitor' }}
+              previewMode
+              onRequestAdminLogin={() => setIsAdminAccessOpen(true)}
+              onExitPreview={() => setAdminPreviewMode(false)}
+            />
+          ) : !user ? (
             <>
               <div className="notice-box">
                 <strong>Welcome to BD-Pharm:</strong> A dedicated, private academic and social network

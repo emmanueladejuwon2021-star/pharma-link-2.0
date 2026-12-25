@@ -120,16 +120,16 @@ async function register(req, res, next) {
       }
     }
 
-    // Department & verification proof required for every student signup (Guards 6, 7, 10, 11, 12, 13)
+    // Verification proof required for every student signup (department is optional)
     const cleanDepartment = String(department || '').trim().toUpperCase();
     const cleanDocUrl = typeof documentUrl === 'string' ? documentUrl.trim() : '';
     const cleanPhotoUrl = typeof studentPhotoUrl === 'string' ? studentPhotoUrl.trim() : '';
 
     if (!grantInitialAdmin) {
-      if (!isValidDepartmentCode(cleanDepartment)) {
+      if (cleanDepartment && !isValidDepartmentCode(cleanDepartment)) {
         return res.status(400).json({
           success: false,
-          message: 'Please select your valid UNILAG Faculty of Pharmacy department (CPH, PCH, PCT, PCG, or PCL).'
+          message: 'Invalid UNILAG Faculty of Pharmacy department code.'
         });
       }
 
