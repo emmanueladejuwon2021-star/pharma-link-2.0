@@ -48,13 +48,15 @@ export async function downloadMaterial(token, id) {
 }
 
 export async function updateMaterial(token, id, data) {
+  const isFormData = typeof FormData !== 'undefined' && data instanceof FormData;
+  const headers = { Authorization: `Bearer ${token}` };
+  if (!isFormData) {
+    headers['Content-Type'] = 'application/json';
+  }
   const res = await fetch(`${API_BASE}/materials/${id}`, {
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
-    },
-    body: JSON.stringify(data)
+    headers,
+    body: isFormData ? data : JSON.stringify(data)
   });
   return parseJsonResponse(res, 'Failed to update material');
 }
@@ -65,4 +67,20 @@ export async function deleteMaterial(token, id) {
     headers: { Authorization: `Bearer ${token}` }
   });
   return parseJsonResponse(res, 'Failed to delete material');
+}
+
+export async function toggleBookmarkMaterial(token, id) {
+  const res = await fetch(`${API_BASE}/materials/${id}/bookmark`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  return parseJsonResponse(res, 'Failed to save material');
+}
+
+export async function toggleHelpfulMaterial(token, id) {
+  const res = await fetch(`${API_BASE}/materials/${id}/helpful`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  return parseJsonResponse(res, 'Failed to mark material helpful');
 }

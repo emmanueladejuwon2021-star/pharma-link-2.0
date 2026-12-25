@@ -14,7 +14,10 @@ import {
   ShieldCheck,
   Users,
   ExternalLink,
-  Flag
+  Flag,
+  Bookmark,
+  ThumbsUp,
+  Share2
 } from 'lucide-react';
 import ReportModal from './ReportModal';
 import {
@@ -23,7 +26,9 @@ import {
   uploadMaterial,
   downloadMaterial,
   updateMaterial,
-  deleteMaterial
+  deleteMaterial,
+  toggleBookmarkMaterial,
+  toggleHelpfulMaterial
 } from '../api/materials';
 
 const DEPARTMENTS = [
@@ -95,7 +100,7 @@ function normalizeCourseCode(raw) {
 
 export default function MaterialsSection({ user, token, onSelectUploader = null }) {
   const [materials, setMaterials] = useState([]);
-  const [counts, setCounts] = useState({ all: 0, official: 0, unofficial: 0 });
+  const [counts, setCounts] = useState({ all: 0, official: 0, unofficial: 0, saved: 0 });
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
@@ -110,7 +115,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
   const [totalPages, setTotalPages] = useState(1);
 
   // Filter state
-  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'official' | 'unofficial'
+  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'official' | 'unofficial' | 'saved'
   const [selectedLevel, setSelectedLevel] = useState('All Levels');
   const [selectedDept, setSelectedDept] = useState('all');
   const [selectedType, setSelectedType] = useState('all');
@@ -131,8 +136,11 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
   // Edit modal state
   const [editingMaterial, setEditingMaterial] = useState(null);
   const [editForm, setEditForm] = useState(null);
+  const [editFile, setEditFile] = useState(null);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [copiedMaterialId, setCopiedMaterialId] = useState(null);
+  const editFileInputRef = useRef(null);
 
   // Details / Preview modal state
   const [viewingMaterial, setViewingMaterial] = useState(null);
@@ -206,7 +214,8 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
       setError(null);
 
       const data = await fetchMaterials(token, {
-        sourceType: activeSource !== 'all' ? activeSource : undefined,
+        sourceType: activeSource !== 'all' && activeSource !== 'saved' ? activeSource : undefined,
+        bookmarked: activeSource === 'saved' ? 'true' : undefined,
         level: activeLevel !== 'All Levels' ? activeLevel : undefined,
         department: activeDept !== 'all' ? activeDept : undefined,
         materialType: activeType !== 'all' ? activeType : undefined,
@@ -233,11 +242,16 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
       }
 
       if (data.counts) {
-        setCounts(data.counts);
+        setCounts((prev) => ({
+          all: data.counts.all ?? prev.all,
+          official: data.counts.official ?? prev.official,
+          unofficial: data.counts.unofficial ?? prev.unofficial,
+          saved: data.counts.saved ?? prev.saved
+        }));
       } else {
         const off = incoming.filter((m) => getEffectiveSourceType(m) === 'official').length;
         const unoff = incoming.length - off;
-        setCounts({ all: incoming.length, official: off, unofficial: unoff });
+        setCounts((prev) => ({ ...prev, all: incoming.length, official: off, unofficial: unoff }));
       }
 
       setPage(data.pagination?.page || targetPage);
@@ -245,7 +259,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
     } catch (err) {
       if (!append) {
         setMaterials([]);
-        setCounts({ all: 0, official: 0, unofficial: 0 });
+        setCounts((prev) => ({ ...prev, all: 0, official: 0, unofficial: 0 }));
       }
       setError(err.message || 'Unable to load materials from the Vault. Please try again.');
     } finally {
@@ -317,6 +331,12 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0] || null;
+    if (file && file.size > 4 * 1024 * 1024) {
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setUploadError('Direct file uploads are capped at 4 MB. For larger PDFs or slides, upload to Google Drive and paste the link below.');
+      return;
+    }
     setSelectedFile(file);
     setUploadError('');
     if (file) {
@@ -487,9 +507,97 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
     }
   };
 
+  const handleToggleBookmark = async (material) => {
+    try {
+      setError(null);
+      const res = await toggleBookmarkMaterial(token, material._id);
+      const hasBookmarked = Boolean(res.hasBookmarked);
+      setMaterials((prev) => {
+        if (sourceFilter === 'saved' && !hasBookmarked) {
+          return prev.filter((m) => m._id !== material._id);
+        }
+        return prev.map((m) => (m._id === material._id ? { ...m, hasBookmarked } : m));
+      });
+      setViewingMaterial((prev) =>
+        prev && prev._id === material._id ? { ...prev, hasBookmarked } : prev
+      );
+      setCounts((prev) => ({
+        ...prev,
+        saved: Math.max(0, (prev.saved || 0) + (hasBookmarked ? 1 : -1))
+      }));
+    } catch (err) {
+      setError(err.message || 'Could not update saved material.');
+    }
+  };
+
+  const handleToggleHelpful = async (material) => {
+    try {
+      setError(null);
+      const res = await toggleHelpfulMaterial(token, material._id);
+      const nextCount = res.helpfulCount ?? material.helpfulCount ?? 0;
+      const hasMarkedHelpful = Boolean(res.hasMarkedHelpful);
+      setMaterials((prev) =>
+        prev.map((m) =>
+          m._id === material._id ? { ...m, helpfulCount: nextCount, hasMarkedHelpful } : m
+        )
+      );
+      setViewingMaterial((prev) =>
+        prev && prev._id === material._id
+          ? { ...prev, helpfulCount: nextCount, hasMarkedHelpful }
+          : prev
+      );
+    } catch (err) {
+      setError(err.message || 'Could not update helpful vote.');
+    }
+  };
+
+  const handleShareMaterial = async (material) => {
+    const shareUrl = `${window.location.origin}/#vault`;
+    const shareText = `${material.courseCode ? `${material.courseCode} · ` : ''}${material.title} — BD-Pharm Academic Vault`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: material.title, text: shareText, url: shareUrl });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      setCopiedMaterialId(material._id);
+      setSuccessMsg('Material link copied to clipboard.');
+      setTimeout(() => {
+        setCopiedMaterialId((prev) => (prev === material._id ? null : prev));
+      }, 2000);
+    } catch {
+      setError('Could not copy link. Please copy the browser address manually.');
+    }
+  };
+
+  const handleEditFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setEditFile(null);
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setEditError(
+        'Direct uploads must be 4 MB or smaller on this server. For larger files, paste a Google Drive or external link instead.'
+      );
+      e.target.value = '';
+      setEditFile(null);
+      return;
+    }
+    setEditError('');
+    setEditFile(file);
+    setEditForm((prev) => (prev ? { ...prev, fileName: file.name } : prev));
+  };
+
   const handleStartEdit = (material) => {
     setEditingMaterial(material);
     setEditError('');
+    setEditFile(null);
+    if (editFileInputRef.current) editFileInputRef.current.value = '';
     setEditForm({
       title: material.title || '',
       courseCode: material.courseCode || '',
@@ -521,7 +629,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
       setEditError('Course code is required.');
       return;
     }
-    if (trimmedUrl && !isSafeOpenUrl(trimmedUrl)) {
+    if (!editFile && trimmedUrl && !isSafeOpenUrl(trimmedUrl)) {
       setEditError('File URL must start with https://, http://, or be an uploaded file.');
       return;
     }
@@ -532,20 +640,41 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
 
     try {
       setSavingEdit(true);
-      const res = await updateMaterial(token, editingMaterial._id, {
-        title: trimmedTitle,
-        courseCode: normalizeCourseCode(editForm.courseCode),
-        department: editForm.department,
-        level: editForm.level,
-        semester: editForm.semester,
-        materialType: editForm.materialType,
-        academicSession: editForm.academicSession.trim() || null,
-        sourceType: editForm.sourceType,
-        sourceAttribution: editForm.sourceAttribution.trim(),
-        fileUrl: trimmedUrl || undefined,
-        fileName: editForm.fileName.trim() || undefined,
-        description: editForm.description.trim()
-      });
+      let payload;
+      if (editFile) {
+        payload = new FormData();
+        payload.append('title', trimmedTitle);
+        payload.append('courseCode', normalizeCourseCode(editForm.courseCode));
+        payload.append('department', editForm.department);
+        payload.append('level', editForm.level);
+        payload.append('semester', editForm.semester);
+        payload.append('materialType', editForm.materialType);
+        if (editForm.academicSession.trim()) {
+          payload.append('academicSession', editForm.academicSession.trim());
+        }
+        payload.append('sourceType', editForm.sourceType);
+        payload.append('sourceAttribution', editForm.sourceAttribution.trim());
+        if (editForm.fileName.trim()) payload.append('fileName', editForm.fileName.trim());
+        payload.append('description', editForm.description.trim());
+        payload.append('file', editFile);
+      } else {
+        payload = {
+          title: trimmedTitle,
+          courseCode: normalizeCourseCode(editForm.courseCode),
+          department: editForm.department,
+          level: editForm.level,
+          semester: editForm.semester,
+          materialType: editForm.materialType,
+          academicSession: editForm.academicSession.trim() || null,
+          sourceType: editForm.sourceType,
+          sourceAttribution: editForm.sourceAttribution.trim(),
+          fileUrl: trimmedUrl || undefined,
+          fileName: editForm.fileName.trim() || undefined,
+          description: editForm.description.trim()
+        };
+      }
+
+      const res = await updateMaterial(token, editingMaterial._id, payload);
 
       const updated = {
         ...editingMaterial,
@@ -566,7 +695,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
       }
 
       setMaterials((prev) => {
-        if (sourceFilter !== 'all' && newSource !== sourceFilter) {
+        if (sourceFilter !== 'all' && sourceFilter !== 'saved' && newSource !== sourceFilter) {
           return prev.filter((m) => m._id !== updated._id);
         }
         return prev.map((m) => (m._id === updated._id ? updated : m));
@@ -574,6 +703,8 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
       setViewingMaterial((prev) => (prev && prev._id === updated._id ? updated : prev));
       setEditingMaterial(null);
       setEditForm(null);
+      setEditFile(null);
+      if (editFileInputRef.current) editFileInputRef.current.value = '';
       setSuccessMsg('Material updated successfully.');
     } catch (err) {
       setEditError(err.message || 'Failed to update material.');
@@ -819,6 +950,52 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                 View
               </button>
 
+              <button
+                type="button"
+                onClick={() => handleToggleHelpful(material)}
+                className="btn-secondary"
+                style={{
+                  padding: '4px 8px',
+                  fontSize: '11px',
+                  color: material.hasMarkedHelpful ? 'var(--primary)' : 'var(--text-main)',
+                  borderColor: material.hasMarkedHelpful ? 'var(--primary)' : undefined
+                }}
+                data-testid={`helpful-material-btn-${material._id}`}
+                title={material.hasMarkedHelpful ? 'Remove helpful vote' : 'Mark as helpful'}
+              >
+                <ThumbsUp size={12} />
+                {material.helpfulCount || 0}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleToggleBookmark(material)}
+                className="btn-secondary"
+                style={{
+                  padding: '4px 8px',
+                  fontSize: '11px',
+                  color: material.hasBookmarked ? 'var(--primary)' : 'var(--text-main)',
+                  borderColor: material.hasBookmarked ? 'var(--primary)' : undefined
+                }}
+                data-testid={`bookmark-material-btn-${material._id}`}
+                title={material.hasBookmarked ? 'Remove from Saved' : 'Save material'}
+              >
+                <Bookmark size={12} fill={material.hasBookmarked ? 'currentColor' : 'none'} />
+                {material.hasBookmarked ? 'Saved' : 'Save'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleShareMaterial(material)}
+                className="btn-secondary"
+                style={{ padding: '4px 8px', fontSize: '11px' }}
+                data-testid={`share-material-btn-${material._id}`}
+                title="Share or copy link"
+              >
+                <Share2 size={12} />
+                {copiedMaterialId === material._id ? 'Copied!' : 'Share'}
+              </button>
+
               {isStaff && (
                 <button
                   type="button"
@@ -993,6 +1170,18 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
           <Users size={13} />
           Unofficial
           <span className="vault-tab-count">{counts.unofficial}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sourceFilter === 'saved'}
+          onClick={() => setSourceFilter('saved')}
+          className={`feed-tab-btn ${sourceFilter === 'saved' ? 'active' : ''}`}
+          data-testid="vault-tab-saved"
+        >
+          <Bookmark size={13} />
+          Saved
+          <span className="vault-tab-count">{counts.saved || 0}</span>
         </button>
       </div>
 
@@ -1667,6 +1856,59 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                 </p>
               )}
 
+              {viewingMaterial.fileUrl && isSafeOpenUrl(viewingMaterial.fileUrl) && (() => {
+                const urlStr = String(viewingMaterial.fileUrl || '');
+                const mime = String(viewingMaterial.mimeType || '').toLowerCase();
+                const isImage = mime.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)(\?|#|$)/i.test(urlStr);
+                const isPdf = mime === 'application/pdf' || /\.pdf(\?|#|$)/i.test(urlStr);
+                if (isImage) {
+                  return (
+                    <div
+                      style={{
+                        borderRadius: '8px',
+                        overflow: 'hidden',
+                        border: '1px solid var(--border)',
+                        background: 'var(--surface-muted)',
+                        maxHeight: '360px',
+                        display: 'flex',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      <img
+                        src={urlStr}
+                        alt={viewingMaterial.title || 'Material preview'}
+                        style={{ maxWidth: '100%', maxHeight: '360px', objectFit: 'contain', display: 'block' }}
+                      />
+                    </div>
+                  );
+                }
+                if (isPdf) {
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div
+                        style={{
+                          borderRadius: '8px',
+                          overflow: 'hidden',
+                          border: '1px solid var(--border)',
+                          background: 'var(--surface-muted)',
+                          height: '380px'
+                        }}
+                      >
+                        <iframe
+                          src={urlStr}
+                          title={viewingMaterial.title || 'PDF preview'}
+                          style={{ width: '100%', height: '100%', border: 'none' }}
+                        />
+                      </div>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        If the inline preview looks blank on your browser, tap <strong>Download / Open File</strong> below.
+                      </span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
               <div
                 style={{
                   display: 'grid',
@@ -1702,7 +1944,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                 <div>
                   <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '11px' }}>Stats</span>
                   <strong>
-                    {viewingMaterial.downloadsCount || 0} Downloads &bull; {viewingMaterial.viewsCount || 0} Views
+                    {viewingMaterial.downloadsCount || 0} Downloads &bull; {viewingMaterial.viewsCount || 0} Views &bull; {viewingMaterial.helpfulCount || 0} Helpful
                   </strong>
                 </div>
               </div>
@@ -1713,7 +1955,44 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                 {loadingDetails ? ' · Refreshing stats...' : ''}
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => handleToggleHelpful(viewingMaterial)}
+                className="btn-secondary"
+                style={{
+                  padding: '6px 10px',
+                  fontSize: '12px',
+                  color: viewingMaterial.hasMarkedHelpful ? 'var(--primary)' : undefined,
+                  borderColor: viewingMaterial.hasMarkedHelpful ? 'var(--primary)' : undefined
+                }}
+              >
+                <ThumbsUp size={13} />
+                {viewingMaterial.helpfulCount || 0}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleBookmark(viewingMaterial)}
+                className="btn-secondary"
+                style={{
+                  padding: '6px 10px',
+                  fontSize: '12px',
+                  color: viewingMaterial.hasBookmarked ? 'var(--primary)' : undefined,
+                  borderColor: viewingMaterial.hasBookmarked ? 'var(--primary)' : undefined
+                }}
+              >
+                <Bookmark size={13} fill={viewingMaterial.hasBookmarked ? 'currentColor' : 'none'} />
+                {viewingMaterial.hasBookmarked ? 'Saved' : 'Save'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShareMaterial(viewingMaterial)}
+                className="btn-secondary"
+                style={{ padding: '6px 10px', fontSize: '12px' }}
+              >
+                <Share2 size={13} />
+                {copiedMaterialId === viewingMaterial._id ? 'Copied!' : 'Share'}
+              </button>
               <button
                 type="button"
                 onClick={() => setViewingMaterial(null)}
@@ -1918,6 +2197,38 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                       onChange={(e) => setEditForm({ ...editForm, fileName: e.target.value })}
                     />
                   </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Replace Uploaded File (Optional, max 4 MB)</label>
+                  <div className="vault-file-drop">
+                    <input
+                      ref={editFileInputRef}
+                      type="file"
+                      accept={ACCEPTED_FILE_TYPES}
+                      onChange={handleEditFileChange}
+                      data-testid="edit-material-file-input"
+                      style={{ fontSize: '12px', maxWidth: '100%' }}
+                    />
+                    {editFile && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ padding: '3px 8px', fontSize: '11px' }}
+                        onClick={() => {
+                          setEditFile(null);
+                          if (editFileInputRef.current) editFileInputRef.current.value = '';
+                        }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {editFile && (
+                    <span style={{ fontSize: '11px', color: 'var(--primary)' }}>
+                      Ready to replace with: {editFile.name}
+                    </span>
+                  )}
                 </div>
 
                 <div className="form-group">

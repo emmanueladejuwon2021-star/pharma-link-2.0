@@ -15,10 +15,14 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/webp'
 ]);
 
+const effectiveMaxFileBytes = process.env.VERCEL
+  ? Math.min(config.storage.maxFileSizeBytes, 4 * 1024 * 1024)
+  : config.storage.maxFileSizeBytes;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: config.storage.maxFileSizeBytes
+    fileSize: effectiveMaxFileBytes
   },
   fileFilter: (req, file, cb) => {
     if (ALLOWED_MIME_TYPES.has(file.mimetype)) {

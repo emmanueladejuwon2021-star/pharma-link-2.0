@@ -1,5 +1,5 @@
 const { awardPoints } = require('../services/pointsService');
-const { uploadFile } = require('../services/storageService');
+const { uploadFile, deleteFile } = require('../services/storageService');
 const Material = require('../models/Material');
 const User = require('../models/User');
 const {
@@ -238,6 +238,7 @@ async function getMaterials(req, res, next) {
       materialType,
       academicSession,
       sourceType,
+      bookmarked,
       search,
       sort,
       page = 1,
@@ -246,6 +247,21 @@ async function getMaterials(req, res, next) {
 
     const query = { isDeleted: false };
     const andConditions = [];
+    const savedIds = Array.isArray(req.user?.bookmarkedMaterials)
+      ? req.user.bookmarkedMaterials.map(String)
+      : [];
+
+    if (bookmarked === 'true') {
+      if (savedIds.length === 0) {
+        return res.status(200).json({
+          success: true,
+          materials: [],
+          counts: { all: 0, official: 0, unofficial: 0, saved: 0 },
+          pagination: { page: 1, limit: Math.max(1, Math.min(50, parseInt(limit, 10) || 20)), total: 0, totalPages: 1 }
+        });
+      }
+      query._id = { $in: savedIds };
+    }
 
     // Filter by academic level
     if (typeof level === 'string' && level && level !== 'all') {
@@ -341,11 +357,17 @@ async function getMaterials(req, res, next) {
     }
 
     const currentUserId = req.user ? req.user._id : null;
+    const currentUserIdStr = currentUserId ? String(currentUserId) : '';
+    const savedSet = new Set(savedIds);
     const safeMaterials = materials.map((m) => {
       const safe = m.toSafeMaterial(currentUserId);
       safe.sourceType = getEffectiveSourceType(safe);
       safe.sourceAttribution = safe.sourceAttribution || '';
       safe.isVerifiedOfficial = Boolean(safe.isVerifiedOfficial);
+      safe.hasBookmarked = savedSet.has(String(safe._id));
+      const helpfulList = Array.isArray(m.helpfulBy) ? m.helpfulBy.map(String) : [];
+      safe.helpfulCount = helpfulList.length;
+      safe.hasMarkedHelpful = Boolean(currentUserIdStr && helpfulList.includes(currentUserIdStr));
       return safe;
     });
 
@@ -355,7 +377,8 @@ async function getMaterials(req, res, next) {
       counts: {
         all: officialCount + unofficialCount,
         official: officialCount,
-        unofficial: unofficialCount
+        unofficial: unofficialCount,
+        saved: savedIds.length
       },
       pagination: {
         page: pageNum,
@@ -656,6 +679,18 @@ async function updateMaterial(req, res, next) {
       }
     }
 
+    if (req.file) {
+      const previousUrl = material.fileUrl;
+      const stored = await uploadFile(req.file, { folder: 'materials' });
+      material.fileUrl = stored.fileUrl;
+      material.fileName = stored.fileName;
+      material.fileSizeBytes = stored.fileSizeBytes;
+      material.mimeType = stored.mimeType;
+      if (previousUrl && previousUrl !== stored.fileUrl) {
+        deleteFile(previousUrl).catch(() => {});
+      }
+    }
+
     await material.save();
     await material.populate('uploader', 'fullName level department verificationStatus role avatar matricNumber');
 
@@ -663,6 +698,10 @@ async function updateMaterial(req, res, next) {
     safe.sourceType = getEffectiveSourceType(safe);
     safe.sourceAttribution = safe.sourceAttribution || '';
     safe.isVerifiedOfficial = Boolean(safe.isVerifiedOfficial);
+    const helpfulList = Array.isArray(material.helpfulBy) ? material.helpfulBy.map(String) : [];
+    safe.helpfulCount = helpfulList.length;
+    safe.hasMarkedHelpful = helpfulList.includes(String(user._id));
+    safe.hasBookmarked = Array.isArray(user.bookmarkedMaterials) && user.bookmarkedMaterials.map(String).includes(String(material._id));
 
     return res.status(200).json({
       success: true,
@@ -705,6 +744,11 @@ async function deleteMaterial(req, res, next) {
     material.isDeleted = true;
     await material.save();
 
+    // Remove orphaned file from Cloudinary / local storage (non-blocking)
+    if (material.fileUrl) {
+      deleteFile(material.fileUrl).catch(() => {});
+    }
+
     // Decrement uploader material count (prevent negative)
     if (material.uploader) {
       const uploaderDoc = await User.findById(material.uploader);
@@ -725,11 +769,87 @@ async function deleteMaterial(req, res, next) {
   }
 }
 
+/**
+ * Toggle bookmark/save on a Vault material for exam revision
+ * POST /api/materials/:id/bookmark
+ */
+async function toggleBookmarkMaterial(req, res, next) {
+  try {
+    const { id } = req.params;
+    const material = await Material.findOne({ _id: id, isDeleted: false });
+    if (!material) {
+      return res.status(404).json({ success: false, message: 'Material not found.' });
+    }
+
+    const user = await User.findById(req.user._id);
+    const saved = Array.isArray(user.bookmarkedMaterials) ? user.bookmarkedMaterials.map(String) : [];
+    const targetId = String(material._id);
+    const idx = saved.indexOf(targetId);
+    let bookmarked = false;
+    if (idx >= 0) {
+      saved.splice(idx, 1);
+      bookmarked = false;
+    } else {
+      saved.push(targetId);
+      bookmarked = true;
+    }
+    user.bookmarkedMaterials = saved;
+    await user.save({ validateBeforeSave: false });
+
+    return res.status(200).json({
+      success: true,
+      bookmarked,
+      savedCount: saved.length,
+      message: bookmarked ? 'Saved to your Vault bookmarks.' : 'Removed from saved materials.'
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Toggle "Helpful" upvote on a Vault material
+ * POST /api/materials/:id/helpful
+ */
+async function toggleHelpfulMaterial(req, res, next) {
+  try {
+    const { id } = req.params;
+    const material = await Material.findOne({ _id: id, isDeleted: false });
+    if (!material) {
+      return res.status(404).json({ success: false, message: 'Material not found.' });
+    }
+
+    const meId = String(req.user._id);
+    const list = Array.isArray(material.helpfulBy) ? material.helpfulBy.map(String) : [];
+    const idx = list.indexOf(meId);
+    let helpful = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      helpful = false;
+    } else {
+      list.push(meId);
+      helpful = true;
+    }
+    material.helpfulBy = list;
+    await material.save();
+
+    return res.status(200).json({
+      success: true,
+      helpful,
+      helpfulCount: list.length
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   uploadMaterial,
   getMaterials,
   getMaterialById,
   downloadMaterial,
   updateMaterial,
-  deleteMaterial
+  deleteMaterial,
+  toggleBookmarkMaterial,
+  toggleHelpfulMaterial
 };

@@ -5,7 +5,9 @@ const {
   getMaterialById,
   downloadMaterial,
   updateMaterial,
-  deleteMaterial
+  deleteMaterial,
+  toggleBookmarkMaterial,
+  toggleHelpfulMaterial
 } = require('../controllers/materialController');
 const { requireAuth, requireVerified } = require('../middleware/authMiddleware');
 const { uploadMaterialFile } = require('../middleware/uploadMiddleware');
@@ -17,14 +19,16 @@ router.use(requireAuth, requireVerified);
 router.get('/', requireAuth, getMaterials);
 router.post('/', requireAuth, uploadMaterialFile, uploadMaterial);
 
-// Single material retrieval, update, and soft delete
+// Single material retrieval, update (supports file replacement), and delete
 router.get('/:id', requireAuth, getMaterialById);
-router.patch('/:id', requireAuth, updateMaterial);
-router.put('/:id', requireAuth, updateMaterial);
+router.patch('/:id', requireAuth, uploadMaterialFile, updateMaterial);
+router.put('/:id', requireAuth, uploadMaterialFile, updateMaterial);
 router.delete('/:id', requireAuth, deleteMaterial);
 
-// Download tracking
+// Download tracking, bookmarks, and helpful upvote
 router.get('/:id/download', requireAuth, downloadMaterial);
 router.post('/:id/download', requireAuth, downloadMaterial);
+router.post('/:id/bookmark', requireAuth, toggleBookmarkMaterial);
+router.post('/:id/helpful', requireAuth, toggleHelpfulMaterial);
 
 module.exports = router;
