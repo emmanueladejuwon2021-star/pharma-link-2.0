@@ -29,7 +29,7 @@ async function getMyProfile(req, res, next) {
 async function updateMyProfile(req, res, next) {
   try {
     const student = req.user;
-    const { bio, department, avatar, interests, phone, socialLinks, privacy } = req.body;
+    const { bio, department, avatar, interests, phone, socialLinks, privacy, notificationPreferences } = req.body;
 
     if (bio !== undefined) {
       if (typeof bio !== 'string' || bio.length > 300) {
@@ -93,6 +93,18 @@ async function updateMyProfile(req, res, next) {
           : ['everyone', 'followers', 'nobody'].includes(current.allowDMs)
             ? current.allowDMs
             : 'everyone'
+      };
+    }
+
+    if (notificationPreferences && typeof notificationPreferences === 'object') {
+      const currentPrefs = student.notificationPreferences || {};
+      student.notificationPreferences = {
+        likes: notificationPreferences.likes !== undefined ? Boolean(notificationPreferences.likes) : currentPrefs.likes !== false,
+        comments: notificationPreferences.comments !== undefined ? Boolean(notificationPreferences.comments) : currentPrefs.comments !== false,
+        relinks: notificationPreferences.relinks !== undefined ? Boolean(notificationPreferences.relinks) : currentPrefs.relinks !== false,
+        follows: notificationPreferences.follows !== undefined ? Boolean(notificationPreferences.follows) : currentPrefs.follows !== false,
+        announcements: notificationPreferences.announcements !== undefined ? Boolean(notificationPreferences.announcements) : currentPrefs.announcements !== false,
+        materials: notificationPreferences.materials !== undefined ? Boolean(notificationPreferences.materials) : currentPrefs.materials !== false
       };
     }
 

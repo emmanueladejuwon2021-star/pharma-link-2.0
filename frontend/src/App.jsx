@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ShieldCheck,
@@ -18,27 +18,28 @@ import {
   MessageCircle
 } from 'lucide-react';
 import AuthModal from './components/AuthModal';
-import VerificationSection from './components/VerificationSection';
-import AcademicSection from './components/AcademicSection';
-import ProfileSection from './components/ProfileSection';
 import FeedSection from './components/FeedSection';
-import MaterialsSection from './components/MaterialsSection';
-import AnnouncementsSection from './components/AnnouncementsSection';
-import AdminConsole from './components/AdminConsole';
-import AdminAccessModal from './components/AdminAccessModal';
-import AdminInviteScreen from './components/AdminInviteScreen';
-import ResetPasswordScreen from './components/ResetPasswordScreen';
 import LegalModal from './components/LegalModal';
 import WaitingListScreen from './components/WaitingListScreen';
-import MessagesSection from './components/MessagesSection';
-import SearchModal from './components/SearchModal';
-import NotificationsModal from './components/NotificationsModal';
-import GamificationSection from './components/GamificationSection';
-import HelpSupportModal from './components/HelpSupportModal';
-import QuizQuestsSection from './components/QuizQuestsSection';
-import PeerProfileModal from './components/PeerProfileModal';
+import AdminAccessModal from './components/AdminAccessModal';
 import { fetchUnreadCount } from './api/notifications';
 import { fetchUnreadMessagesCount } from './api/chat';
+
+const VerificationSection = lazy(() => import('./components/VerificationSection'));
+const AcademicSection = lazy(() => import('./components/AcademicSection'));
+const ProfileSection = lazy(() => import('./components/ProfileSection'));
+const MaterialsSection = lazy(() => import('./components/MaterialsSection'));
+const AnnouncementsSection = lazy(() => import('./components/AnnouncementsSection'));
+const AdminConsole = lazy(() => import('./components/AdminConsole'));
+const AdminInviteScreen = lazy(() => import('./components/AdminInviteScreen'));
+const ResetPasswordScreen = lazy(() => import('./components/ResetPasswordScreen'));
+const MessagesSection = lazy(() => import('./components/MessagesSection'));
+const SearchModal = lazy(() => import('./components/SearchModal'));
+const NotificationsModal = lazy(() => import('./components/NotificationsModal'));
+const GamificationSection = lazy(() => import('./components/GamificationSection'));
+const HelpSupportModal = lazy(() => import('./components/HelpSupportModal'));
+const QuizQuestsSection = lazy(() => import('./components/QuizQuestsSection'));
+const PeerProfileModal = lazy(() => import('./components/PeerProfileModal'));
 import './App.css';
 
 export default function App() {
@@ -608,6 +609,13 @@ export default function App() {
 
         {/* Content */}
         <main className="main-content">
+          <Suspense
+            fallback={
+              <div className="card" style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--text-muted)', fontSize: '13px' }}>
+                Loading...
+              </div>
+            }
+          >
           {adminInviteToken ? (
             <AdminInviteScreen
               inviteToken={adminInviteToken}
@@ -826,9 +834,11 @@ export default function App() {
               )}
             </div>
           )}
+          </Suspense>
         </main>
       </div>
 
+      <Suspense fallback={null}>
       {/* Global Search Modal (EPIC-013) */}
       <SearchModal
         isOpen={isSearchOpen}
@@ -837,7 +847,10 @@ export default function App() {
         user={user}
         onSelectPost={(post) => openPostInFeed(post?._id)}
         onSelectMaterial={() => setActiveView('vault')}
-        onSelectCourse={() => setActiveView('academic')}
+        onSelectCourse={() => {
+          setActiveView('vault');
+          setVaultTab('courses');
+        }}
         onSelectStudent={(stu) => openPeerProfile(stu)}
       />
 
@@ -874,6 +887,7 @@ export default function App() {
         token={token}
         currentUser={user}
       />
+      </Suspense>
 
       {/* Secret multi-tap Admin Sign-In Modal */}
       <AdminAccessModal

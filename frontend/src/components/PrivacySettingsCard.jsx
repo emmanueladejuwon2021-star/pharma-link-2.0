@@ -18,8 +18,21 @@ const DEFAULT_PRIVACY = {
   allowDMs: 'everyone'
 };
 
+const DEFAULT_NOTIF_PREFS = {
+  likes: true,
+  comments: true,
+  relinks: true,
+  follows: true,
+  announcements: true,
+  materials: true
+};
+
 export default function PrivacySettingsCard({ profile, token, onUpdated }) {
   const [privacy, setPrivacy] = useState({ ...DEFAULT_PRIVACY, ...(profile?.privacy || {}) });
+  const [notifPrefs, setNotifPrefs] = useState({
+    ...DEFAULT_NOTIF_PREFS,
+    ...(profile?.notificationPreferences || {})
+  });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -40,6 +53,10 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
   useEffect(() => {
     setPrivacy({ ...DEFAULT_PRIVACY, ...(profile?.privacy || {}) });
   }, [profile?.privacy]);
+
+  useEffect(() => {
+    setNotifPrefs({ ...DEFAULT_NOTIF_PREFS, ...(profile?.notificationPreferences || {}) });
+  }, [profile?.notificationPreferences]);
 
   const [safetyList, setSafetyList] = useState({ blocked: [], muted: [] });
 
@@ -89,6 +106,25 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
       setSaving(false);
     }
   };
+
+  const saveNotifPrefs = async (next) => {
+    setNotifPrefs(next);
+    setSaving(true);
+    setMsg('');
+    setErr('');
+    try {
+      const res = await updateMyProfile(token, { notificationPreferences: next });
+      if (res?.user && onUpdated) onUpdated(res.user);
+      setMsg('Notification preferences saved.');
+      setTimeout(() => setMsg(''), 2500);
+    } catch (e) {
+      setErr(e.message || 'Could not update notification preferences.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleNotifPref = (key) => saveNotifPrefs({ ...notifPrefs, [key]: !notifPrefs[key] });
 
   const handleTogglePush = async () => {
     setPushBusy(true);
@@ -253,6 +289,55 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
               </button>
             )}
           </div>
+        </div>
+
+        <div style={{ paddingTop: '10px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '8px' }} data-testid="notification-preferences-group">
+          <strong style={{ fontSize: '0.84rem' }}>Notification Preferences (Mute by Type)</strong>
+          <small style={{ color: 'var(--text-muted)', fontSize: '0.78rem', marginTop: '-4px' }}>
+            Uncheck any category you don&apos;t want in-app or push alerts for.
+          </small>
+          <label className="privacy-row">
+            <span>
+              <strong>Likes on my posts</strong>
+              <small>When peers like your discussions</small>
+            </span>
+            <input type="checkbox" checked={notifPrefs.likes !== false} disabled={saving} onChange={() => toggleNotifPref('likes')} data-testid="notif-pref-likes" />
+          </label>
+          <label className="privacy-row">
+            <span>
+              <strong>Comments &amp; replies</strong>
+              <small>When someone comments on your post or replies to you</small>
+            </span>
+            <input type="checkbox" checked={notifPrefs.comments !== false} disabled={saving} onChange={() => toggleNotifPref('comments')} data-testid="notif-pref-comments" />
+          </label>
+          <label className="privacy-row">
+            <span>
+              <strong>Re-Links</strong>
+              <small>When peers reshare your posts</small>
+            </span>
+            <input type="checkbox" checked={notifPrefs.relinks !== false} disabled={saving} onChange={() => toggleNotifPref('relinks')} data-testid="notif-pref-relinks" />
+          </label>
+          <label className="privacy-row">
+            <span>
+              <strong>New followers</strong>
+              <small>When someone starts following you</small>
+            </span>
+            <input type="checkbox" checked={notifPrefs.follows !== false} disabled={saving} onChange={() => toggleNotifPref('follows')} data-testid="notif-pref-follows" />
+          </label>
+          <label className="privacy-row">
+            <span>
+              <strong>PANS announcements</strong>
+              <small>Official circulars and faculty broadcasts</small>
+            </span>
+            <input type="checkbox" checked={notifPrefs.announcements !== false} disabled={saving} onChange={() => toggleNotifPref('announcements')} data-testid="notif-pref-announcements" />
+          </label>
+          <label className="privacy-row">
+            <span>
+              <strong>Materials Vault activity</strong>
+              <small>Downloads and helpful votes on materials you uploaded</small>
+            </span>
+            <input type="checkbox" checked={notifPrefs.materials !== false} disabled={saving} onChange={() => toggleNotifPref('materials')} data-testid="notif-pref-materials" />
+          </label>
         </div>
 
         <div className="privacy-row" style={{ flexWrap: 'wrap', gap: '8px' }}>

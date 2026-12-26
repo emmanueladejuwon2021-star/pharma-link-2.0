@@ -1,5 +1,18 @@
 const Notification = require('../models/Notification');
+const User = require('../models/User');
 const { sendPushToUser } = require('../services/pushService');
+
+const TYPE_TO_PREF_KEY = {
+  like: 'likes',
+  comment: 'comments',
+  reply: 'comments',
+  relink: 'relinks',
+  follow: 'follows',
+  announcement: 'announcements',
+  pans_broadcast: 'announcements',
+  material_download: 'materials',
+  material_helpful: 'materials'
+};
 
 function resolveNotificationUrl({ post, material, announcement, type }) {
   if (post) return `/#post/${post}`;
@@ -24,6 +37,14 @@ async function sendNotification({
   try {
     if (!recipient || (sender && recipient.toString() === sender.toString())) {
       return null;
+    }
+
+    const prefKey = TYPE_TO_PREF_KEY[type];
+    if (prefKey) {
+      const recipientUser = await User.findById(recipient).select('notificationPreferences');
+      if (recipientUser?.notificationPreferences && recipientUser.notificationPreferences[prefKey] === false) {
+        return null;
+      }
     }
 
     const notification = new Notification({

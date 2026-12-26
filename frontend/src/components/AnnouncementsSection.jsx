@@ -9,7 +9,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Edit3,
-  Trash2
+  Trash2,
+  Search
 } from 'lucide-react';
 import {
   fetchAnnouncements,
@@ -29,6 +30,8 @@ const CATEGORIES = [
   'Emergency'
 ];
 
+const LEVEL_FILTERS = ['All Levels', '200L', '300L', '400L', '500L'];
+
 const LONG_BODY_THRESHOLD = 220;
 
 function formatShortDate(dateStr) {
@@ -44,6 +47,9 @@ export default function AnnouncementsSection({ user, token }) {
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [levelFilter, setLevelFilter] = useState('All Levels');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [expandedIds, setExpandedIds] = useState({});
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -65,8 +71,13 @@ export default function AnnouncementsSection({ user, token }) {
     user?.role === 'pans_exec' || user?.role === 'level_rep' || user?.role === 'admin';
 
   useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  useEffect(() => {
     loadAnnouncements();
-  }, [selectedCategory, token]);
+  }, [selectedCategory, levelFilter, debouncedSearch, token]);
 
   useEffect(() => {
     if (!successMsg) return;
@@ -96,6 +107,8 @@ export default function AnnouncementsSection({ user, token }) {
       }
       const filters = {};
       if (selectedCategory !== 'All') filters.category = selectedCategory;
+      if (levelFilter !== 'All Levels') filters.level = levelFilter;
+      if (debouncedSearch) filters.q = debouncedSearch;
       const data = await fetchAnnouncements({ ...filters, token });
       setAnnouncements(data.announcements || []);
     } catch (err) {
@@ -398,6 +411,67 @@ export default function AnnouncementsSection({ user, token }) {
             {cat}
           </button>
         ))}
+      </div>
+
+      {/* Search & Target Level Filter */}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ position: 'relative', flex: '1 1 200px', minWidth: '160px' }}>
+          <Search
+            size={14}
+            style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+          />
+          <input
+            type="text"
+            placeholder="Search announcements..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            data-testid="announcements-search-input"
+            aria-label="Search announcements"
+            style={{
+              width: '100%',
+              padding: '6px 10px 6px 28px',
+              borderRadius: '8px',
+              border: '1px solid var(--border)',
+              background: 'var(--input-bg, var(--surface))',
+              color: 'var(--text-main)',
+              fontSize: '12.5px'
+            }}
+          />
+        </div>
+        <select
+          value={levelFilter}
+          onChange={(e) => setLevelFilter(e.target.value)}
+          data-testid="announcements-level-filter"
+          aria-label="Filter announcements by level"
+          style={{
+            padding: '6px 10px',
+            borderRadius: '8px',
+            border: '1px solid var(--border)',
+            background: 'var(--input-bg, var(--surface))',
+            color: 'var(--text-main)',
+            fontSize: '12.5px'
+          }}
+        >
+          {LEVEL_FILTERS.map((lvl) => (
+            <option key={lvl} value={lvl}>
+              {lvl}
+            </option>
+          ))}
+        </select>
+        {(searchQuery || levelFilter !== 'All Levels') && (
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ padding: '5px 10px', fontSize: '11.5px' }}
+            onClick={() => {
+              setSearchQuery('');
+              setDebouncedSearch('');
+              setLevelFilter('All Levels');
+            }}
+          >
+            Clear
+          </button>
+        )}
       </div>
 
       {/* Alerts */}

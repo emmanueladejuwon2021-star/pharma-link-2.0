@@ -44,6 +44,25 @@ const User = createTursoModel('users', {
           : 'everyone'
       };
     }
+    if (!user.notificationPreferences || typeof user.notificationPreferences !== 'object') {
+      user.notificationPreferences = {
+        likes: true,
+        comments: true,
+        relinks: true,
+        follows: true,
+        announcements: true,
+        materials: true
+      };
+    } else {
+      user.notificationPreferences = {
+        likes: user.notificationPreferences.likes !== false,
+        comments: user.notificationPreferences.comments !== false,
+        relinks: user.notificationPreferences.relinks !== false,
+        follows: user.notificationPreferences.follows !== false,
+        announcements: user.notificationPreferences.announcements !== false,
+        materials: user.notificationPreferences.materials !== false
+      };
+    }
     if (user.password && !String(user.password).startsWith('$2a$') && !String(user.password).startsWith('$2b$')) {
       const salt = await bcrypt.genSalt(10);
       user.password = await bcrypt.hash(String(user.password), salt);
@@ -65,6 +84,16 @@ const User = createTursoModel('users', {
           showOnlineStatus: true,
           showReadReceipts: true,
           allowDMs: 'everyone'
+        };
+      }
+      if (!obj.notificationPreferences || typeof obj.notificationPreferences !== 'object') {
+        obj.notificationPreferences = {
+          likes: true,
+          comments: true,
+          relinks: true,
+          follows: true,
+          announcements: true,
+          materials: true
         };
       }
       return obj;

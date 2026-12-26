@@ -6,12 +6,15 @@ function getAuthHeaders(token) {
   return headers;
 }
 
-export async function fetchAnnouncements({ category, priority, level, pinned, token } = {}) {
+export async function fetchAnnouncements({ category, priority, level, pinned, q, page, limit, token } = {}) {
   const params = new URLSearchParams();
   if (category) params.append('category', category);
   if (priority) params.append('priority', priority);
   if (level) params.append('level', level);
   if (pinned !== undefined) params.append('pinned', pinned);
+  if (q) params.append('q', q);
+  if (page) params.append('page', String(page));
+  if (limit) params.append('limit', String(limit));
 
   const res = await fetch(`${API_BASE}/announcements?${params.toString()}`, {
     method: 'GET',
