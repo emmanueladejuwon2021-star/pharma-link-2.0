@@ -551,7 +551,7 @@ export default function FeedSection({
   // Reset bookmark pagination when switching view or filters
   useEffect(() => {
     setBookmarksVisibleCount(10);
-  }, [activeView, selectedLevel, selectedCategory, selectedDepartment, courseFilter, activeTag, searchQuery]);
+  }, [activeView, selectedLevel, selectedCategory, selectedDept, courseFilter, activeTag, searchQuery]);
 
   const handleDeletePost = async (postId) => {
     try {

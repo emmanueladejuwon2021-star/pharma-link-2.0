@@ -82,9 +82,26 @@ export default class ErrorBoundary extends React.Component {
           <h1 style={{ margin: '0 0 8px', fontSize: '1.2rem', fontWeight: 700 }}>
             Something went wrong
           </h1>
-          <p style={{ margin: '0 0 18px', fontSize: '0.9rem', color: 'var(--text-muted, #64748b)', lineHeight: 1.5 }}>
+          <p style={{ margin: '0 0 14px', fontSize: '0.9rem', color: 'var(--text-muted, #64748b)', lineHeight: 1.5 }}>
             BD-Pharm ran into an unexpected error on this screen. Reloading usually fixes it right away.
           </p>
+          {this.state.errorMessage && (
+            <p
+              style={{
+                margin: '0 0 16px',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: 'var(--surface-muted, #f1f5f9)',
+                border: '1px solid var(--border, #e2e8f0)',
+                fontSize: '0.75rem',
+                color: 'var(--text-muted, #64748b)',
+                wordBreak: 'break-word',
+                fontFamily: 'monospace'
+              }}
+            >
+              {this.state.errorMessage}
+            </p>
+          )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <button
               type="button"
