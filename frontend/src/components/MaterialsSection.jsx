@@ -1047,13 +1047,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteId(material._id)}
-                  className="btn-secondary"
-                  style={{
-                    padding: '4px 8px',
-                    fontSize: '11px',
-                    color: 'var(--danger, #dc2626)',
-                    borderColor: 'var(--danger-border, #fca5a5)'
-                  }}
+                  className="btn-danger-ghost"
                   data-testid={`delete-material-btn-${material._id}`}
                   title="Delete material"
                 >
@@ -1068,16 +1062,7 @@ export default function MaterialsSection({ user, token, onSelectUploader = null 
                     type="button"
                     onClick={() => handleDelete(material._id)}
                     disabled={deletingId === material._id}
-                    style={{
-                      padding: '4px 8px',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      borderRadius: '6px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      background: 'var(--danger, #dc2626)',
-                      color: '#fff'
-                    }}
+                    className="btn-danger"
                     data-testid={`confirm-delete-material-btn-${material._id}`}
                   >
                     {deletingId === material._id ? 'Deleting...' : 'Confirm'}

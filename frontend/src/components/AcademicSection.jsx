@@ -451,30 +451,22 @@ export default function AcademicSection({ user, token }) {
           Faculty Departments
         </h4>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px' }}>
-          <div
+          <button
+            type="button"
+            aria-pressed={selectedDept === 'all'}
+            className={`dept-filter-card ${selectedDept === 'all' ? 'active' : ''}`}
             onClick={() => setSelectedDept('all')}
-            style={{
-              padding: '10px 12px',
-              borderRadius: '8px',
-              border: `1px solid ${selectedDept === 'all' ? 'var(--primary)' : 'var(--border)'}`,
-              background: selectedDept === 'all' ? 'var(--primary-light)' : 'var(--surface)',
-              cursor: 'pointer'
-            }}
           >
             <div style={{ fontWeight: 700, fontSize: '12px', color: 'var(--text-main)' }}>All Departments</div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Complete faculty curriculum</div>
-          </div>
+          </button>
           {departments.map((dept) => (
-            <div
+            <button
+              type="button"
               key={dept.code}
+              aria-pressed={selectedDept === dept.code}
+              className={`dept-filter-card ${selectedDept === dept.code ? 'active' : ''}`}
               onClick={() => setSelectedDept(selectedDept === dept.code ? 'all' : dept.code)}
-              style={{
-                padding: '10px 12px',
-                borderRadius: '8px',
-                border: `1px solid ${selectedDept === dept.code ? 'var(--primary)' : 'var(--border)'}`,
-                background: selectedDept === dept.code ? 'var(--primary-light)' : 'var(--surface)',
-                cursor: 'pointer'
-              }}
               data-testid={`dept-card-${dept.code}`}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -486,7 +478,7 @@ export default function AcademicSection({ user, token }) {
               <div style={{ fontSize: '11px', fontWeight: 500, marginTop: '2px', lineHeight: 1.2, color: 'var(--text-main)' }}>
                 {dept.name}
               </div>
-            </div>
+            </button>
           ))}
         </div>
       </div>
@@ -593,16 +585,8 @@ export default function AcademicSection({ user, token }) {
                         <button
                           type="button"
                           onClick={() => handleDeleteCourse(course._id, course.code)}
-                          style={{
-                            color: '#fff',
-                            background: 'var(--danger, #dc2626)',
-                            border: 'none',
-                            borderRadius: '5px',
-                            padding: '3px 8px',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            cursor: 'pointer'
-                          }}
+                          className="btn-danger"
+                          style={{ padding: '3px 8px' }}
                           data-testid={`confirm-delete-course-btn-${course.code}`}
                         >
                           Confirm Delete

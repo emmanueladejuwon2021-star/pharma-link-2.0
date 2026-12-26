@@ -184,14 +184,7 @@ export default function SearchModal({
             value={levelFilter}
             onChange={(e) => setLevelFilter(e.target.value)}
             aria-label="Filter by level"
-            style={{
-              padding: '4px 8px',
-              fontSize: '11.5px',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              background: 'var(--input-bg, var(--surface))',
-              color: 'var(--text-main)'
-            }}
+            className="ui-select"
           >
             {SEARCH_LEVELS.map((lvl) => (
               <option key={lvl || 'all'} value={lvl}>
@@ -203,14 +196,7 @@ export default function SearchModal({
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
             aria-label="Filter by department"
-            style={{
-              padding: '4px 8px',
-              fontSize: '11.5px',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              background: 'var(--input-bg, var(--surface))',
-              color: 'var(--text-main)'
-            }}
+            className="ui-select"
           >
             {SEARCH_DEPTS.map((dept) => (
               <option key={dept || 'all'} value={dept}>
@@ -266,7 +252,8 @@ export default function SearchModal({
               </div>
               <div>
                 {results.posts.map((post) => (
-                  <div
+                  <button
+                    type="button"
                     key={post._id}
                     onClick={() => {
                       if (onSelectPost) onSelectPost(post);
@@ -290,8 +277,8 @@ export default function SearchModal({
                       </span>
                       <span
                         style={{
-                          background: 'var(--primary-light, #ecfdf5)',
-                          color: 'var(--primary, #047857)',
+                          background: 'var(--primary-light)',
+                          color: 'var(--primary)',
                           padding: '1px 6px',
                           borderRadius: '4px',
                           fontSize: '10px',
@@ -320,7 +307,7 @@ export default function SearchModal({
                     >
                       {post.content}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -334,7 +321,8 @@ export default function SearchModal({
               </div>
               <div>
                 {results.materials.map((mat) => (
-                  <div
+                  <button
+                    type="button"
                     key={mat._id}
                     onClick={() => {
                       if (onSelectMaterial) onSelectMaterial(mat);
@@ -367,10 +355,10 @@ export default function SearchModal({
                         {mat.department} &bull; {mat.level} &bull; {mat.materialType}
                       </p>
                     </div>
-                    <span style={{ fontSize: '11px', color: 'var(--primary, #047857)', fontWeight: 700, flexShrink: 0 }}>
+                    <span style={{ fontSize: '11px', color: 'var(--primary)', fontWeight: 700, flexShrink: 0 }}>
                       {mat.downloadsCount || 0} downloads
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -384,7 +372,8 @@ export default function SearchModal({
               </div>
               <div>
                 {results.courses.map((course) => (
-                  <div
+                  <button
+                    type="button"
                     key={course._id}
                     onClick={() => {
                       if (onSelectCourse) onSelectCourse(course);
@@ -396,7 +385,7 @@ export default function SearchModal({
                   >
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontWeight: 700, fontSize: '12px', color: 'var(--primary, #047857)' }}>
+                        <span style={{ fontWeight: 700, fontSize: '12px', color: 'var(--primary)' }}>
                           {course.code}
                         </span>
                         <span style={{ fontWeight: 600, fontSize: '12px', color: 'var(--text-main)' }}>
@@ -410,7 +399,7 @@ export default function SearchModal({
                     <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600, flexShrink: 0 }}>
                       {course.units} Units
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -424,7 +413,8 @@ export default function SearchModal({
               </div>
               <div>
                 {results.students.map((stu) => (
-                  <div
+                  <button
+                    type="button"
                     key={stu._id}
                     onClick={() => {
                       if (onSelectStudent) onSelectStudent(stu);
@@ -440,7 +430,7 @@ export default function SearchModal({
                           width: '28px',
                           height: '28px',
                           borderRadius: '50%',
-                          background: 'var(--primary, #047857)',
+                          background: 'var(--primary)',
                           color: '#ffffff',
                           display: 'flex',
                           alignItems: 'center',
@@ -461,10 +451,10 @@ export default function SearchModal({
                         </span>
                       </div>
                     </div>
-                    <span style={{ fontSize: '11px', color: 'var(--accent, #f59e0b)', fontWeight: 600 }}>
+                    <span style={{ fontSize: '11px', color: 'var(--accent)', fontWeight: 600 }}>
                       ★ {stu.stats?.reputationPoints || 10} pts
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

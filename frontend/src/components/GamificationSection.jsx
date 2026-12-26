@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Award, Trophy, Star, RefreshCw } from 'lucide-react';
 import { fetchMyGamification, fetchLeaderboard } from '../api/gamification';
+import { SkeletonList } from './ui/StatePrimitives';
 
 const LEVELS = ['', '200L', '300L', '400L', '500L'];
 
@@ -68,7 +69,7 @@ export function PointsBadgesWidget({ token }) {
         </button>
       </div>
 
-      {loading && <p className="card-subtitle">Loading your points and badges...</p>}
+      {loading && <SkeletonList count={2} lines={2} />}
       {error && (
         <p style={{ color: 'var(--danger, #ef4444)', fontSize: '14px' }} data-testid="gamification-error">
           {error}
@@ -259,7 +260,7 @@ export default function GamificationSection({ token, user, onSelectStudent = nul
           </div>
         </div>
 
-        {loading && <p className="card-subtitle">Loading leaderboard...</p>}
+        {loading && <SkeletonList count={3} lines={1} />}
         {error && (
           <p style={{ color: 'var(--danger, #ef4444)', fontSize: '14px' }} data-testid="lb-error">
             {error}

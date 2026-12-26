@@ -19,6 +19,7 @@ import {
   deleteAnnouncement,
   togglePinAnnouncement
 } from '../api/announcements';
+import { SkeletonList, EmptyState } from './ui/StatePrimitives';
 
 const CATEGORIES = [
   'All',
@@ -274,16 +275,8 @@ export default function AnnouncementsSection({ user, token }) {
                           handleDelete(item._id);
                           setConfirmDeleteId(null);
                         }}
-                        style={{
-                          padding: '2px 7px',
-                          fontSize: '10.5px',
-                          fontWeight: 700,
-                          borderRadius: '4px',
-                          border: 'none',
-                          background: '#dc2626',
-                          color: '#fff',
-                          cursor: 'pointer'
-                        }}
+                        className="btn-danger"
+                        style={{ padding: '2px 7px', fontSize: '10.5px' }}
                         data-testid={`confirm-delete-announcement-btn-${item._id}`}
                       >
                         Confirm
@@ -501,19 +494,35 @@ export default function AnnouncementsSection({ user, token }) {
 
       {/* Single Clean Bulletin List */}
       {loading ? (
-        <div className="pans-empty-state" data-testid="announcements-loading">
-          <Loader2
-            size={18}
-            className="animate-spin"
-            style={{ animation: 'spin 1s linear infinite', margin: '0 auto 6px', display: 'block' }}
-          />
-          Loading notices...
-        </div>
+        <SkeletonList count={3} lines={2} testId="announcements-loading" />
       ) : orderedAnnouncements.length === 0 ? (
-        <div className="pans-empty-state" data-testid="announcements-empty">
-          <Megaphone size={22} color="var(--text-muted)" style={{ margin: '0 auto 6px', display: 'block', opacity: 0.55 }} />
-          <span>No announcements in {selectedCategory === 'All' ? 'any category' : selectedCategory} yet.</span>
-        </div>
+        <EmptyState
+          testId="announcements-empty"
+          icon={<Megaphone size={18} />}
+          title="No announcements found"
+          description={
+            searchQuery || levelFilter !== 'All Levels' || selectedCategory !== 'All'
+              ? 'No notices match your current search or filters.'
+              : 'Official PANS circulars and faculty notices will appear here.'
+          }
+          action={
+            searchQuery || levelFilter !== 'All Levels' || selectedCategory !== 'All' ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ marginTop: '4px', padding: '5px 12px', fontSize: '12px' }}
+                onClick={() => {
+                  setSelectedCategory('All');
+                  setLevelFilter('All Levels');
+                  setSearchQuery('');
+                  setDebouncedSearch('');
+                }}
+              >
+                Reset filters
+              </button>
+            ) : null
+          }
+        />
       ) : (
         <div className="pans-stream">
           {orderedAnnouncements.map(renderAnnouncementRow)}

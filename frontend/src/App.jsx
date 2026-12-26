@@ -22,6 +22,7 @@ import FeedSection from './components/FeedSection';
 import LegalModal from './components/LegalModal';
 import WaitingListScreen from './components/WaitingListScreen';
 import AdminAccessModal from './components/AdminAccessModal';
+import { SkeletonList } from './components/ui/StatePrimitives';
 import { fetchUnreadCount } from './api/notifications';
 import { fetchUnreadMessagesCount } from './api/chat';
 
@@ -614,11 +615,7 @@ export default function App() {
         {/* Content */}
         <main className="main-content">
           <Suspense
-            fallback={
-              <div className="card" style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--text-muted)', fontSize: '13px' }}>
-                Loading...
-              </div>
-            }
+            fallback={<SkeletonList count={2} lines={3} withAvatar />}
           >
           {adminInviteToken ? (
             <AdminInviteScreen

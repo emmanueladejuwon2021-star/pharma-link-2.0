@@ -21,6 +21,7 @@ import {
   deleteNotification,
   clearAllNotifications
 } from '../api/notifications';
+import { SkeletonList, EmptyState } from './ui/StatePrimitives';
 
 export default function NotificationsModal({
   isOpen,
@@ -220,7 +221,7 @@ export default function NotificationsModal({
                 data-testid="clear-all-notifications-btn"
                 style={{
                   fontSize: '11px',
-                  color: '#dc2626',
+                  color: 'var(--danger)',
                   fontWeight: 600,
                   display: 'flex',
                   alignItems: 'center',
@@ -267,45 +268,50 @@ export default function NotificationsModal({
         {/* List */}
         <div className="notif-list">
           {loading && (
-            <div
-              style={{ textAlign: 'center', padding: '28px 0', fontSize: '12px', color: 'var(--text-muted)' }}
-              data-testid="notifications-loading"
-            >
-              <Loader2
-                size={18}
-                className="animate-spin"
-                style={{ animation: 'spin 1s linear infinite', margin: '0 auto 8px auto', display: 'block' }}
-              />
-              Loading notifications...
+            <div style={{ padding: '12px' }}>
+              <SkeletonList count={3} lines={1} withAvatar testId="notifications-loading" />
             </div>
           )}
 
           {!loading && error && (
             <div
               role="alert"
-              style={{ textAlign: 'center', padding: '28px 16px', fontSize: '12px', color: 'var(--danger, #ef4444)' }}
+              style={{ textAlign: 'center', padding: '28px 16px', fontSize: '12px', color: 'var(--danger)' }}
               data-testid="notifications-error"
             >
               <p>{error}</p>
-              <button onClick={loadNotifications} data-testid="notifications-retry-btn" style={{ marginTop: '8px', fontWeight: 600, cursor: 'pointer' }}>
+              <button onClick={() => loadNotifications()} data-testid="notifications-retry-btn" className="btn-secondary" style={{ marginTop: '8px', padding: '5px 12px', fontSize: '12px' }}>
                 Retry
               </button>
             </div>
           )}
 
           {actionError && (
-            <div role="alert" data-testid="notifications-action-error" style={{ fontSize: '11px', color: 'var(--danger, #ef4444)', padding: '6px 12px' }}>
+            <div role="alert" data-testid="notifications-action-error" style={{ fontSize: '11px', color: 'var(--danger)', padding: '6px 12px' }}>
               {actionError}
             </div>
           )}
 
           {!loading && !error && notifications.length === 0 && (
-            <div
-              style={{ textAlign: 'center', padding: '36px 16px', fontSize: '12px', color: 'var(--text-muted)' }}
-              data-testid="notifications-empty"
-            >
-              <Bell size={24} color="var(--text-muted)" style={{ margin: '0 auto 8px auto', display: 'block', opacity: 0.6 }} />
-              You're all caught up! No notifications yet.
+            <div style={{ padding: '16px' }}>
+              <EmptyState
+                testId="notifications-empty"
+                icon={<Bell size={18} />}
+                title={unreadOnly ? 'No unread notifications' : "You're all caught up!"}
+                description={unreadOnly ? 'Switch to All to review earlier activity.' : 'Likes, comments, announcements, and Vault activity will appear here.'}
+                action={
+                  unreadOnly ? (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ marginTop: '4px', padding: '5px 12px', fontSize: '12px' }}
+                      onClick={() => setUnreadOnly(false)}
+                    >
+                      View all notifications
+                    </button>
+                  ) : null
+                }
+              />
             </div>
           )}
 

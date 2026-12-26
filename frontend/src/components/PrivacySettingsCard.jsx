@@ -371,7 +371,7 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
             <strong style={{ fontSize: '0.84rem' }}>Blocked &amp; Muted Accounts</strong>
             {safetyList.blocked.map((u) => (
               <div key={`b-${u._id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem' }}>
-                <span>{u.fullName} <small style={{ color: '#dc2626' }}>(Blocked)</small></span>
+                <span>{u.fullName} <small style={{ color: 'var(--danger)' }}>(Blocked)</small></span>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
@@ -386,7 +386,7 @@ export default function PrivacySettingsCard({ profile, token, onUpdated }) {
             ))}
             {safetyList.muted.map((u) => (
               <div key={`m-${u._id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem' }}>
-                <span>{u.fullName} <small style={{ color: '#d97706' }}>(Muted)</small></span>
+                <span>{u.fullName} <small style={{ color: 'var(--accent)' }}>(Muted)</small></span>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"

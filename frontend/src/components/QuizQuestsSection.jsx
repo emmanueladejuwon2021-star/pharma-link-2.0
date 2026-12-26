@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { fetchTodayQuiz, submitQuizAttempt, fetchQuizHistory } from '../api/quiz';
 import { fetchActiveQuests, fetchCompletedQuests, submitQuestAttempt } from '../api/quests';
+import { SkeletonList } from './ui/StatePrimitives';
 
 export default function QuizQuestsSection({ user, token }) {
   const [tab, setTab] = useState('quiz'); // 'quiz' | 'quests'
@@ -167,9 +168,7 @@ export default function QuizQuestsSection({ user, token }) {
       )}
 
       {loading ? (
-        <div className="quiz-challenge-card" style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
-          Loading daily challenges...
-        </div>
+        <SkeletonList count={2} lines={3} />
       ) : tab === 'quiz' ? (
         <div className="quiz-shell" data-testid="daily-quiz-panel">
           {!quizData?.quizzes?.length ? (
