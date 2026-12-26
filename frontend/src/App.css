@@ -3839,6 +3839,10 @@ body {
   background: linear-gradient(135deg, var(--primary) 0%, #0f766e 60%, #1e293b 100%);
 }
 
+html.dark .x-profile-banner {
+  background: linear-gradient(135deg, #064e3b 0%, #052e23 55%, #000000 100%);
+}
+
 .x-profile-close-btn {
   position: absolute;
   top: 12px;

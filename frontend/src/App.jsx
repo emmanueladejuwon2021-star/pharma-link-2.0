@@ -202,6 +202,10 @@ export default function App() {
     const isDark = theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.style.colorScheme = theme;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', isDark ? '#000000' : '#047857');
+    }
     try {
       localStorage.setItem('pharmalink_theme', theme);
     } catch (_) {}
