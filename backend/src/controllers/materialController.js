@@ -412,11 +412,22 @@ async function getMaterialById(req, res, next) {
       });
     }
 
-    // Increment viewsCount atomically
-    await Material.findByIdAndUpdate(id, { $inc: { viewsCount: 1 } });
-    material.viewsCount += 1;
-
     const currentUserId = req.user ? req.user._id : null;
+    const PostView = require('../models/PostView');
+    const viewKey = `mat_${String(id)}`;
+    if (currentUserId) {
+      const viewId = `${viewKey}__${String(currentUserId)}`;
+      const existing = (await PostView.findById(viewId)) || (await PostView.findOne({ post: viewKey, viewer: String(currentUserId) }));
+      if (!existing) {
+        await PostView.create({ _id: viewId, post: viewKey, viewer: String(currentUserId) }).catch(() => {});
+      }
+    }
+    const matViewRows = await PostView.find({ post: viewKey }).select('viewer');
+    const exactViews = new Set(matViewRows.map((v) => String(v.viewer))).size;
+    if (exactViews !== (Number(material.viewsCount) || 0)) {
+      await Material.findByIdAndUpdate(id, { $set: { viewsCount: exactViews } }).catch(() => {});
+    }
+    material.viewsCount = exactViews;
 
     const safe = material.toSafeMaterial(currentUserId);
     safe.sourceType = getEffectiveSourceType(safe);

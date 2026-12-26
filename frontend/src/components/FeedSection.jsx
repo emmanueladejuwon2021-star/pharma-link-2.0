@@ -745,13 +745,11 @@ export default function FeedSection({
         setLoadingComments((prev) => ({ ...prev, [postId]: true }));
         const data = await fetchComments(token, postId);
         setCommentsByPost((prev) => ({ ...prev, [postId]: data.comments || [] }));
-        setPosts((prev) =>
-          prev.map((p) =>
-            p._id === postId
-              ? { ...p, viewsCount: typeof data.viewsCount === 'number' ? data.viewsCount : (p.viewsCount || 0) + 1 }
-              : p
-          )
-        );
+        if (typeof data.viewsCount === 'number') {
+          setPosts((prev) =>
+            prev.map((p) => (p._id === postId ? { ...p, viewsCount: data.viewsCount } : p))
+          );
+        }
       } catch (err) {
         setError(err.message);
       } finally {

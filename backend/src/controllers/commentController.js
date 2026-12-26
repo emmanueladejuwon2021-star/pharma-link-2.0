@@ -155,17 +155,26 @@ async function getComments(req, res, next) {
       return safe;
     });
 
-    // Increment post view count when a student opens the discussion thread
-    const nextViews = (Number(post.viewsCount) || 0) + 1;
-    await Post.findByIdAndUpdate(postId, { $inc: { viewsCount: 1 } }).catch((err) => {
-      if (process.env.NODE_ENV !== 'test') console.error('Failed to increment viewsCount:', err.message);
-    });
+    // Honest unique view counting (never inflate on repeat comment opens)
+    const PostView = require('../models/PostView');
+    if (currentUserId) {
+      const viewId = `${String(postId)}__${String(currentUserId)}`;
+      const existingView = await PostView.findById(viewId) || await PostView.findOne({ post: String(postId), viewer: String(currentUserId) });
+      if (!existingView) {
+        await PostView.create({ _id: viewId, post: String(postId), viewer: String(currentUserId) }).catch(() => {});
+      }
+    }
+    const viewRows = await PostView.find({ post: String(postId) }).select('viewer');
+    const exactViews = new Set(viewRows.map((v) => String(v.viewer))).size;
+    if (exactViews !== (Number(post.viewsCount) || 0)) {
+      await Post.findByIdAndUpdate(postId, { $set: { viewsCount: exactViews } }).catch(() => {});
+    }
 
     return res.status(200).json({
       success: true,
       comments: safeComments,
       count: safeComments.length,
-      viewsCount: nextViews
+      viewsCount: exactViews
     });
   } catch (error) {
     next(error);

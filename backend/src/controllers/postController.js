@@ -398,13 +398,29 @@ async function getFeed(req, res, next) {
       bookmarkedPostIds = new Set(bookmarks.map((b) => b.post.toString()));
     }
 
+    // Compute honest unique viewer counts directly from PostView (self-corrects any past inflation)
+    const feedPostIds = posts.map((p) => String(p._id));
+    const uniqueViewsByPost = new Map();
+    if (feedPostIds.length > 0) {
+      const viewRows = await PostView.find({ post: { $in: feedPostIds } }).select('post viewer');
+      for (const row of viewRows) {
+        const pid = String(row.post);
+        if (!uniqueViewsByPost.has(pid)) uniqueViewsByPost.set(pid, new Set());
+        uniqueViewsByPost.get(pid).add(String(row.viewer));
+      }
+    }
+
     const safePosts = posts.map((p) => {
       const safe = p.toSafePost(currentUserId);
       const pid = p._id.toString();
       safe.hasLiked = likedPostIds.has(pid);
       safe.hasReLinked = relinkedPostIds.has(pid);
       safe.hasBookmarked = bookmarkedPostIds.has(pid);
-      safe.viewsCount = Number(safe.viewsCount) || 0;
+      const exactViews = uniqueViewsByPost.get(pid)?.size ?? 0;
+      safe.viewsCount = exactViews;
+      if (exactViews !== (Number(p.viewsCount) || 0)) {
+        Post.findByIdAndUpdate(pid, { $set: { viewsCount: exactViews } }).catch(() => {});
+      }
       safe.media = Array.isArray(safe.media) ? safe.media : [];
       if (feed === 'following' && relinkedByMap.has(pid)) {
         const authorId = safe.author && typeof safe.author === 'object' ? String(safe.author._id) : String(safe.author);
@@ -464,19 +480,13 @@ async function getPostById(req, res, next) {
 
     const currentUserId = req.user ? req.user._id : null;
     const shouldTrackView = req.query.trackView !== '0' && req.query.trackView !== 'false';
-    let viewIncremented = false;
-
-    if (shouldTrackView && currentUserId) {
-      const existingView = await PostView.findOne({ post: id, viewer: String(currentUserId) });
-      if (!existingView) {
-        await PostView.create({ post: id, viewer: String(currentUserId) }).catch(() => {});
-        await Post.findByIdAndUpdate(id, { $inc: { viewsCount: 1 } }).catch(() => {});
-        viewIncremented = true;
-      }
-    }
+    const { viewsCount: exactViews } = await recordUniquePostView(
+      id,
+      shouldTrackView ? currentUserId : null
+    );
 
     const safePost = post.toSafePost(currentUserId);
-    safePost.viewsCount = (Number(safePost.viewsCount) || 0) + (viewIncremented ? 1 : 0);
+    safePost.viewsCount = exactViews;
     safePost.media = Array.isArray(safePost.media) ? safePost.media : [];
 
     if (currentUserId) {
@@ -768,6 +778,35 @@ async function togglePinPost(req, res, next) {
 }
 
 /**
+ * Single source of truth for honest, race-proof unique post views.
+ * Uses deterministic _id `${postId}__${viewerId}` so concurrent requests
+ * can never create duplicate view records, and returns exact unique viewer count.
+ */
+async function recordUniquePostView(postId, viewerId) {
+  const pid = String(postId);
+  const vid = viewerId ? String(viewerId) : null;
+  let counted = false;
+
+  if (vid) {
+    const viewId = `${pid}__${vid}`;
+    const existing = (await PostView.findById(viewId)) || (await PostView.findOne({ post: pid, viewer: vid }));
+    if (!existing) {
+      try {
+        await PostView.create({ _id: viewId, post: pid, viewer: vid });
+        counted = true;
+      } catch (_) {
+        // Ignore duplicate key race from concurrent requests
+      }
+    }
+  }
+
+  const allViews = await PostView.find({ post: pid }).select('viewer');
+  const uniqueCount = new Set(allViews.map((v) => String(v.viewer))).size;
+  await Post.findByIdAndUpdate(pid, { $set: { viewsCount: uniqueCount } }).catch(() => {});
+  return { viewsCount: uniqueCount, counted };
+}
+
+/**
  * Record an honest unique view for a post (deduplicated per viewer)
  * POST /api/posts/:id/view
  */
@@ -784,23 +823,12 @@ async function recordPostView(req, res, next) {
       return res.status(404).json({ success: false, message: 'Post not found.' });
     }
 
-    const existing = await PostView.findOne({ post: id, viewer: viewerId });
-    if (existing) {
-      return res.status(200).json({
-        success: true,
-        counted: false,
-        viewsCount: Number(post.viewsCount) || 0
-      });
-    }
-
-    await PostView.create({ post: id, viewer: viewerId });
-    const nextCount = (Number(post.viewsCount) || 0) + 1;
-    await Post.findByIdAndUpdate(id, { $set: { viewsCount: nextCount } });
+    const { viewsCount, counted } = await recordUniquePostView(id, viewerId);
 
     return res.status(200).json({
       success: true,
-      counted: true,
-      viewsCount: nextCount
+      counted,
+      viewsCount
     });
   } catch (error) {
     next(error);

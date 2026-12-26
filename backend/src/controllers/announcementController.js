@@ -169,11 +169,7 @@ async function getAnnouncementById(req, res, next) {
   try {
     const { id } = req.params;
 
-    const announcement = await Announcement.findByIdAndUpdate(
-      id,
-      { $inc: { viewsCount: 1 } },
-      { new: true }
-    ).populate('author', 'fullName level role avatar');
+    const announcement = await Announcement.findById(id).populate('author', 'fullName level role avatar');
 
     if (!announcement || !announcement.isPublished) {
       return res.status(404).json({
@@ -181,6 +177,23 @@ async function getAnnouncementById(req, res, next) {
         message: 'Announcement not found.'
       });
     }
+
+    const PostView = require('../models/PostView');
+    const viewKey = `ann_${String(id)}`;
+    const viewerId = req.user?._id ? String(req.user._id) : null;
+    if (viewerId) {
+      const viewId = `${viewKey}__${viewerId}`;
+      const existing = (await PostView.findById(viewId)) || (await PostView.findOne({ post: viewKey, viewer: viewerId }));
+      if (!existing) {
+        await PostView.create({ _id: viewId, post: viewKey, viewer: viewerId }).catch(() => {});
+      }
+    }
+    const annViewRows = await PostView.find({ post: viewKey }).select('viewer');
+    const exactViews = new Set(annViewRows.map((v) => String(v.viewer))).size;
+    if (exactViews !== (Number(announcement.viewsCount) || 0)) {
+      await Announcement.findByIdAndUpdate(id, { $set: { viewsCount: exactViews } }).catch(() => {});
+    }
+    announcement.viewsCount = exactViews;
 
     return res.status(200).json({
       success: true,
