@@ -97,7 +97,7 @@ describe('Decluttered AdminConsole UI', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows 4 primary tabs inline and puts secondary tools in the More menu with Escape close', async () => {
+  it('renders dedicated Admin Sidebar with grouped moderation, community, and system tabs', async () => {
     mockAdminFetch();
     render(<AdminConsole token="live-token" currentUser={ADMIN_USER} />);
 
@@ -105,34 +105,20 @@ describe('Decluttered AdminConsole UI', () => {
       expect(screen.getByTestId('admin-tab-verifications')).toBeInTheDocument();
     });
 
-    // Only 4 primary tabs inside the tablist
-    const tablist = screen.getByRole('tablist', { name: /Admin sections/i });
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(4);
-    expect(screen.queryByTestId('admin-tab-support')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('admin-tab-academic')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('admin-tab-broadcast')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('admin-tab-audit')).not.toBeInTheDocument();
+    const sidebar = screen.getByRole('complementary', { name: /Admin navigation/i });
+    expect(within(sidebar).getByTestId('admin-tab-content')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-vaultmod')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-trash')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-announcements')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-faqfeedback')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-points')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-settings')).toBeInTheDocument();
+    expect(within(sidebar).getByTestId('admin-tab-audit')).toBeInTheDocument();
 
-    // Open More menu -> secondary tools appear
-    const moreBtn = screen.getByTestId('admin-tools-menu-btn');
-    fireEvent.click(moreBtn);
-    expect(screen.getByTestId('admin-tab-support')).toBeInTheDocument();
-    expect(screen.getByTestId('admin-tab-academic')).toBeInTheDocument();
-    expect(screen.getByTestId('admin-tab-broadcast')).toBeInTheDocument();
-    expect(screen.getByTestId('admin-tab-audit')).toBeInTheDocument();
-
-    // Escape closes the menu
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('admin-tab-support')).not.toBeInTheDocument();
-
-    // Selecting a tool activates it, closes the menu, and highlights the trigger label
-    fireEvent.click(moreBtn);
     fireEvent.click(screen.getByTestId('admin-tab-support'));
     await waitFor(() => {
       expect(screen.getByTestId('support-tickets-empty')).toBeInTheDocument();
     });
-    expect(screen.queryByTestId('admin-tab-audit')).not.toBeInTheDocument();
-    expect(moreBtn).toHaveTextContent('Support');
   });
 
   it('keeps Users filter drawer collapsed by default, shows active filter chips, and resets filters', async () => {

@@ -25,7 +25,14 @@ import {
   SlidersHorizontal,
   Plus,
   BarChart3,
-  Edit3
+  Edit3,
+  Menu,
+  ArrowLeft,
+  Award,
+  FolderOpen,
+  MessageSquare,
+  Settings,
+  Archive
 } from 'lucide-react';
 import {
   fetchAdminMetrics,
@@ -39,6 +46,7 @@ import {
   fetchAuditLogs,
   sendAdminBroadcast
 } from '../api/admin';
+import { downloadAuditLogsCsv } from '../api/adminSystems';
 import { fetchReportsQueue, resolveReport, bulkResolveReports } from '../api/reports';
 import { fetchSupportTickets as fetchTickets, updateSupportTicket as updateTicket } from '../api/support';
 import {
@@ -53,6 +61,15 @@ import AnalyticsPanel from './AnalyticsPanel';
 import AdminInvitesPanel from './AdminInvitesPanel';
 import AdminPasswordResetsPanel from './AdminPasswordResetsPanel';
 import AdminQuizzesPanel from './AdminQuizzesPanel';
+import AnnouncementsSection from './AnnouncementsSection';
+import { AdminContentPanel, AdminVaultPanel, AdminTrashPanel } from './admin/AdminModerationPanels';
+import { AdminUserActionsModal, AdminBulkPromoteCard } from './admin/AdminUserToolsPanel';
+import {
+  AdminSettingsPanel,
+  AdminPointsPanel,
+  AdminFaqFeedbackPanel,
+  AdminReportContextModal
+} from './admin/AdminGovernancePanels';
 import { exportToCsv } from '../utils/exportCsv';
 
 const LEVELS = ['200L', '300L', '400L', '500L'];
@@ -151,7 +168,8 @@ export default function AdminConsole({
   currentUser,
   previewMode = false,
   onRequestAdminLogin,
-  onExitPreview
+  onExitPreview,
+  onExitAdmin
 }) {
   const isStaff = currentUser && (currentUser.role === 'admin' || currentUser.role === 'moderator');
   const isAdmin = currentUser?.role === 'admin';
@@ -160,12 +178,25 @@ export default function AdminConsole({
 
   const [activeTab, setActiveTab] = useState('verifications');
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [managingUser, setManagingUser] = useState(null);
+  const [contextReportId, setContextReportId] = useState(null);
   const toolsMenuRef = useRef(null);
 
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  const handlePanelFeedback = (type, message) => {
+    if (type === 'error') {
+      setError(message || 'Action failed.');
+      setSuccessMsg('');
+    } else {
+      setSuccessMsg(message || 'Done.');
+      setError('');
+    }
+  };
 
   // Verifications State + Bulk + Inline Doc Preview + Rejection Reason Modal
   const [verifications, setVerifications] = useState([]);
@@ -764,245 +795,187 @@ export default function AdminConsole({
           </div>
         </div>
       )}
-      {/* Unified Header + KPI Strip + Single-Row Navigation */}
-      <div className="admin-top-card">
-        <div className="admin-header">
-          <div className="admin-header-info">
-            <h2 className="admin-title">
-              <ShieldAlert size={19} color="var(--primary)" />
-              Administration Console
-            </h2>
-            <p className="admin-subtitle">
-              Verify students, manage accounts, review reports, and run faculty operations.
-            </p>
-          </div>
-          <span className="admin-role-pill">
-            {isAdmin ? 'Administrator' : 'Moderator'}
-          </span>
-        </div>
-
-        {metrics && (
-          <div className="admin-kpi-grid" data-testid="admin-metrics-banner">
-            <div className="admin-kpi-cell">
-              <span className="admin-kpi-label">Total Students</span>
-              <span className="admin-kpi-value">{totalStudents}</span>
-              <span className="admin-kpi-meta">
-                {verifiedStudents} verified ({verificationRate}%)
-              </span>
-            </div>
-
-            <button
-              type="button"
-              className="admin-kpi-cell"
-              onClick={() => selectTab('verifications')}
-            >
-              <span className="admin-kpi-label">
-                {pendingVerificationsCount > 0 && <span className="admin-kpi-dot warn" />}
-                Pending Verifications
-              </span>
-              <span className="admin-kpi-value">{pendingVerificationsCount}</span>
-              <span className="admin-kpi-meta">Awaiting review</span>
-            </button>
-
-            <button
-              type="button"
-              className="admin-kpi-cell"
-              onClick={() => selectTab('reports')}
-            >
-              <span className="admin-kpi-label">
-                {pendingReportsCount > 0 && <span className="admin-kpi-dot danger" />}
-                Open Reports
-              </span>
-              <span className="admin-kpi-value">{pendingReportsCount}</span>
-              <span className="admin-kpi-meta">Needs moderation</span>
-            </button>
-          </div>
+      {/* Dedicated Admin & Super-Admin Sidebar Shell */}
+      <div className="admin-shell">
+        {sidebarOpen && (
+          <div className="admin-drawer-backdrop" onClick={() => setSidebarOpen(false)} />
         )}
-
-        <div className="admin-nav-bar">
-          <div className="admin-tablist" role="tablist" aria-label="Admin sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'verifications'}
-              onClick={() => selectTab('verifications')}
-              className={`admin-tab ${activeTab === 'verifications' ? 'active' : ''}`}
-              data-testid="admin-tab-verifications"
-            >
-              <CheckCircle2 size={15} />
-              <span>Verifications</span>
-              {verifications.length > 0 && (
-                <span className="admin-tab-count warn">{verifications.length}</span>
-              )}
+        <aside className={`admin-sidebar ${sidebarOpen ? 'is-open' : ''}`} aria-label="Admin navigation">
+          <div className="admin-sidebar-brand">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: 700, fontSize: '13.5px' }}>
+              <ShieldAlert size={16} color="var(--primary)" />
+              {currentUser?.isSuperAdmin ? 'Super Admin' : isAdmin ? 'Admin Console' : 'Mod Console'}
+            </span>
+            <button type="button" className="btn-icon-close" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar" style={{ display: sidebarOpen ? 'flex' : 'none' }}>
+              <X size={15} />
             </button>
+          </div>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'users'}
-              onClick={() => selectTab('users')}
-              className={`admin-tab ${activeTab === 'users' ? 'active' : ''}`}
-              data-testid="admin-tab-users"
-            >
-              <Users size={15} />
-              <span>Users</span>
+          <div className="admin-sidebar-group">
+            <span className="admin-sidebar-label">Moderation</span>
+            <button type="button" role="tab" aria-selected={activeTab === 'verifications'} onClick={() => { selectTab('verifications'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'verifications' ? 'active' : ''}`} data-testid="admin-tab-verifications">
+              <span className="admin-nav-item-left"><CheckCircle2 size={14} /><span>Verifications</span></span>
+              {verifications.length > 0 && <span className="admin-tab-count warn">{verifications.length}</span>}
             </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'reports'}
-              onClick={() => selectTab('reports')}
-              className={`admin-tab ${activeTab === 'reports' ? 'active' : ''}`}
-              data-testid="admin-tab-reports"
-            >
-              <AlertTriangle size={15} />
-              <span>Reports</span>
-              {reports.length > 0 && (
-                <span className="admin-tab-count danger">{reports.length}</span>
-              )}
+            <button type="button" role="tab" aria-selected={activeTab === 'reports'} onClick={() => { selectTab('reports'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'reports' ? 'active' : ''}`} data-testid="admin-tab-reports">
+              <span className="admin-nav-item-left"><AlertTriangle size={14} /><span>Reports</span></span>
+              {reports.length > 0 && <span className="admin-tab-count danger">{reports.length}</span>}
             </button>
+            <button type="button" role="tab" aria-selected={activeTab === 'content'} onClick={() => { selectTab('content'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'content' ? 'active' : ''}`} data-testid="admin-tab-content">
+              <span className="admin-nav-item-left"><MessageSquare size={14} /><span>Posts &amp; Comments</span></span>
+            </button>
+            <button type="button" role="tab" aria-selected={activeTab === 'vaultmod'} onClick={() => { selectTab('vaultmod'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'vaultmod' ? 'active' : ''}`} data-testid="admin-tab-vaultmod">
+              <span className="admin-nav-item-left"><FolderOpen size={14} /><span>Vault Queue</span></span>
+            </button>
+            <button type="button" role="tab" aria-selected={activeTab === 'trash'} onClick={() => { selectTab('trash'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'trash' ? 'active' : ''}`} data-testid="admin-tab-trash">
+              <span className="admin-nav-item-left"><Archive size={14} /><span>Trash / Restore</span></span>
+            </button>
+          </div>
 
+          <div className="admin-sidebar-group">
+            <span className="admin-sidebar-label">Community</span>
+            <button type="button" role="tab" aria-selected={activeTab === 'users'} onClick={() => { selectTab('users'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'users' ? 'active' : ''}`} data-testid="admin-tab-users">
+              <span className="admin-nav-item-left"><Users size={14} /><span>Users</span></span>
+            </button>
             {isAdmin && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'analytics'}
-                onClick={() => selectTab('analytics')}
-                className={`admin-tab ${activeTab === 'analytics' ? 'active' : ''}`}
-                data-testid="admin-tab-analytics"
-              >
-                <BarChart3 size={15} />
-                <span>Analytics</span>
+              <button type="button" role="tab" aria-selected={activeTab === 'announcements'} onClick={() => { selectTab('announcements'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'announcements' ? 'active' : ''}`} data-testid="admin-tab-announcements">
+                <span className="admin-nav-item-left"><Megaphone size={14} /><span>Announcements</span></span>
+              </button>
+            )}
+            <button type="button" role="tab" aria-selected={activeTab === 'support'} onClick={() => { selectTab('support'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'support' ? 'active' : ''}`} data-testid="admin-tab-support">
+              <span className="admin-nav-item-left"><HelpCircle size={14} /><span>Support Tickets</span></span>
+            </button>
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'faqfeedback'} onClick={() => { selectTab('faqfeedback'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'faqfeedback' ? 'active' : ''}`} data-testid="admin-tab-faqfeedback">
+                <span className="admin-nav-item-left"><FileText size={14} /><span>FAQ &amp; Feedback</span></span>
+              </button>
+            )}
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'points'} onClick={() => { selectTab('points'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'points' ? 'active' : ''}`} data-testid="admin-tab-points">
+                <span className="admin-nav-item-left"><Award size={14} /><span>Points &amp; Badges</span></span>
               </button>
             )}
           </div>
 
-          <div className="admin-more-wrap" ref={toolsMenuRef}>
-            <button
-              type="button"
-              className={`admin-more-btn ${isSecondaryTabActive ? 'is-active' : ''}`}
-              onClick={() => setToolsMenuOpen((prev) => !prev)}
-              aria-haspopup="menu"
-              aria-expanded={toolsMenuOpen}
-              data-testid="admin-tools-menu-btn"
-            >
-              <span>{isSecondaryTabActive ? SECONDARY_TOOL_LABELS[activeTab] : 'More'}</span>
-              <ChevronDown size={14} />
+          <div className="admin-sidebar-group">
+            <span className="admin-sidebar-label">System</span>
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'analytics'} onClick={() => { selectTab('analytics'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'analytics' ? 'active' : ''}`} data-testid="admin-tab-analytics">
+                <span className="admin-nav-item-left"><BarChart3 size={14} /><span>Analytics</span></span>
+              </button>
+            )}
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'academic'} onClick={() => { selectTab('academic'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'academic' ? 'active' : ''}`} data-testid="admin-tab-academic">
+                <span className="admin-nav-item-left"><GraduationCap size={14} /><span>Courses &amp; Sessions</span></span>
+              </button>
+            )}
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'broadcast'} onClick={() => { selectTab('broadcast'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'broadcast' ? 'active' : ''}`} data-testid="admin-tab-broadcast">
+                <span className="admin-nav-item-left"><Send size={14} /><span>Broadcast Alert</span></span>
+              </button>
+            )}
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'quizzes'} onClick={() => { selectTab('quizzes'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'quizzes' ? 'active' : ''}`} data-testid="admin-tab-quizzes">
+                <span className="admin-nav-item-left"><BookOpen size={14} /><span>Quizzes &amp; Quests</span></span>
+              </button>
+            )}
+            {(isAdmin || isPreview) && (
+              <button type="button" role="tab" aria-selected={activeTab === 'invites'} onClick={() => { selectTab('invites'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'invites' ? 'active' : ''}`} data-testid="admin-tab-invites">
+                <span className="admin-nav-item-left"><Users size={14} /><span>Admin Invites</span></span>
+              </button>
+            )}
+            {isAdmin && (
+              <button type="button" role="tab" aria-selected={activeTab === 'settings'} onClick={() => { selectTab('settings'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'settings' ? 'active' : ''}`} data-testid="admin-tab-settings">
+                <span className="admin-nav-item-left"><Settings size={14} /><span>Controls &amp; Auto-Mod</span></span>
+              </button>
+            )}
+            <button type="button" role="tab" aria-selected={activeTab === 'audit'} onClick={() => { selectTab('audit'); setSidebarOpen(false); }} className={`admin-nav-item ${activeTab === 'audit' ? 'active' : ''}`} data-testid="admin-tab-audit">
+              <span className="admin-nav-item-left"><History size={14} /><span>Audit Log</span></span>
             </button>
+          </div>
 
-            {toolsMenuOpen && (
-              <div className="admin-tools-menu" role="menu" aria-label="Additional admin tools">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => selectTab('support')}
-                  className={`admin-tools-item ${activeTab === 'support' ? 'is-active' : ''}`}
-                  data-testid="admin-tab-support"
-                >
-                  <HelpCircle size={15} />
-                  <span className="admin-tools-item-text">
-                    <span className="admin-tools-item-label">Support Tickets</span>
-                    <span className="admin-tools-item-desc">Reply to and resolve student requests</span>
+          {onExitAdmin && (
+            <div className="admin-sidebar-footer">
+              <button type="button" className="admin-nav-item" onClick={onExitAdmin} data-testid="exit-admin-btn">
+                <span className="admin-nav-item-left"><ArrowLeft size={14} /><span>Back to Student App</span></span>
+              </button>
+            </div>
+          )}
+        </aside>
+
+        <div className="admin-main-area">
+          <div className="admin-mobile-bar">
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setSidebarOpen(true)} aria-label="Open admin menu">
+              <Menu size={15} /> Menu
+            </button>
+            <strong style={{ fontSize: '13px', textTransform: 'capitalize' }}>{activeTab}</strong>
+            {onExitAdmin && (
+              <button type="button" className="btn-secondary btn-sm" onClick={onExitAdmin}>
+                Exit
+              </button>
+            )}
+          </div>
+
+          <div className="admin-top-card" style={{ borderRadius: 0, borderLeft: 'none', borderRight: 'none', borderTop: 'none' }}>
+            <div className="admin-header">
+              <div className="admin-header-info">
+                <h2 className="admin-title">
+                  <ShieldAlert size={19} color="var(--primary)" />
+                  Administration Console
+                </h2>
+                <p className="admin-subtitle">
+                  Verify students, moderate content &amp; Vault, manage controls, and run faculty operations.
+                </p>
+              </div>
+              <span className="admin-role-pill">
+                {currentUser?.isSuperAdmin ? 'Super Admin' : isAdmin ? 'Administrator' : 'Moderator'}
+              </span>
+            </div>
+
+            {metrics && (
+              <div className="admin-kpi-grid" data-testid="admin-metrics-banner">
+                <div className="admin-kpi-cell">
+                  <span className="admin-kpi-label">Total Students</span>
+                  <span className="admin-kpi-value">{totalStudents}</span>
+                  <span className="admin-kpi-meta">
+                    {verifiedStudents} verified ({verificationRate}%)
                   </span>
+                </div>
+
+                <button type="button" className="admin-kpi-cell" onClick={() => selectTab('verifications')}>
+                  <span className="admin-kpi-label">
+                    {pendingVerificationsCount > 0 && <span className="admin-kpi-dot warn" />}
+                    Pending Verifications
+                  </span>
+                  <span className="admin-kpi-value">{pendingVerificationsCount}</span>
+                  <span className="admin-kpi-meta">Awaiting review</span>
                 </button>
 
-                {isAdmin && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => selectTab('academic')}
-                    className={`admin-tools-item ${activeTab === 'academic' ? 'is-active' : ''}`}
-                    data-testid="admin-tab-academic"
-                  >
-                    <GraduationCap size={15} />
-                    <span className="admin-tools-item-text">
-                      <span className="admin-tools-item-label">Courses &amp; Sessions</span>
-                      <span className="admin-tools-item-desc">Manage catalog and active semester</span>
-                    </span>
-                  </button>
-                )}
-
-                {isAdmin && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => selectTab('broadcast')}
-                    className={`admin-tools-item ${activeTab === 'broadcast' ? 'is-active' : ''}`}
-                    data-testid="admin-tab-broadcast"
-                  >
-                    <Megaphone size={15} />
-                    <span className="admin-tools-item-text">
-                      <span className="admin-tools-item-label">Broadcast Alert</span>
-                      <span className="admin-tools-item-desc">Notify a level or department</span>
-                    </span>
-                  </button>
-                )}
-
-                {(isAdmin || isPreview) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => selectTab('invites')}
-                    className={`admin-tools-item ${activeTab === 'invites' ? 'is-active' : ''}`}
-                    data-testid="admin-tab-invites"
-                  >
-                    <Users size={15} />
-                    <span className="admin-tools-item-text">
-                      <span className="admin-tools-item-label">Admin Invites</span>
-                      <span className="admin-tools-item-desc">Create one-time WhatsApp invite links</span>
-                    </span>
-                  </button>
-                )}
-
-                {isAdmin && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => selectTab('quizzes')}
-                    className={`admin-tools-item ${activeTab === 'quizzes' ? 'is-active' : ''}`}
-                    data-testid="admin-tab-quizzes"
-                  >
-                    <BookOpen size={15} />
-                    <span className="admin-tools-item-text">
-                      <span className="admin-tools-item-label">Quizzes &amp; Quests</span>
-                      <span className="admin-tools-item-desc">Create daily quizzes and weekly quests</span>
-                    </span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => selectTab('audit')}
-                  className={`admin-tools-item ${activeTab === 'audit' ? 'is-active' : ''}`}
-                  data-testid="admin-tab-audit"
-                >
-                  <History size={15} />
-                  <span className="admin-tools-item-text">
-                    <span className="admin-tools-item-label">Audit Log</span>
-                    <span className="admin-tools-item-desc">Review recent staff actions</span>
+                <button type="button" className="admin-kpi-cell" onClick={() => selectTab('reports')}>
+                  <span className="admin-kpi-label">
+                    {pendingReportsCount > 0 && <span className="admin-kpi-dot danger" />}
+                    Open Reports
                   </span>
+                  <span className="admin-kpi-value">{pendingReportsCount}</span>
+                  <span className="admin-kpi-meta">Needs moderation</span>
                 </button>
               </div>
             )}
           </div>
-        </div>
-      </div>
 
-      {successMsg && (
-        <div className="alert-box success admin-alert" data-testid="admin-success">
-          <CheckCircle size={15} />
-          <span>{successMsg}</span>
-        </div>
-      )}
+          {successMsg && (
+            <div className="alert-box success admin-alert" data-testid="admin-success" style={{ margin: '10px 14px 0' }}>
+              <CheckCircle size={15} />
+              <span>{successMsg}</span>
+            </div>
+          )}
 
-      {error && (
-        <div className="alert-box error admin-alert" data-testid="admin-error">
-          <AlertTriangle size={15} />
-          <span>{error}</span>
-        </div>
-      )}
+          {error && (
+            <div className="alert-box error admin-alert" data-testid="admin-error" style={{ margin: '10px 14px 0' }}>
+              <AlertTriangle size={15} />
+              <span>{error}</span>
+            </div>
+          )}
 
       {/* Main Workspace Surface */}
       <div className="admin-workspace">
@@ -1426,6 +1399,14 @@ export default function AdminConsole({
               </div>
             )}
 
+            {isAdmin && (
+              <AdminBulkPromoteCard
+                token={token}
+                onFeedback={handlePanelFeedback}
+                onPromoted={() => loadUsers(1)}
+              />
+            )}
+
             {loading ? (
               <div className="admin-loading" data-testid="admin-loading">
                 <Loader2 size={22} className="admin-spin" />
@@ -1450,39 +1431,53 @@ export default function AdminConsole({
                         {u.isSuspended && (
                           <span className="admin-pill danger upper">Suspended</span>
                         )}
+                        {u.mutedUntil && new Date(u.mutedUntil).getTime() > Date.now() && (
+                          <span className="admin-pill warn upper">Muted</span>
+                        )}
                       </div>
                       <p className="admin-row-meta">
                         {[u.matricNumber, u.level, u.department, u.email].filter(Boolean).join(' · ')}
                       </p>
                     </div>
 
-                    {isAdmin && (
-                      <div className="admin-row-actions">
-                        <select
-                          value={u.role}
-                          onChange={(e) => handleRoleChange(u._id, e.target.value)}
-                          disabled={processingId === u._id || u._id === currentUser._id}
-                          className="admin-select"
-                          aria-label={`Role for ${u.fullName}`}
-                          data-testid={`role-select-${u._id}`}
-                        >
-                          <option value="student">Student</option>
-                          <option value="pans_exec">PANS Exec</option>
-                          <option value="moderator">Moderator</option>
-                          <option value="admin">Admin</option>
-                        </select>
+                    <div className="admin-row-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => setManagingUser(u)}
+                        data-testid={`manage-user-btn-${u._id}`}
+                      >
+                        <SlidersHorizontal size={12} /> Manage
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSuspend(u._id)}
-                          disabled={processingId === u._id || u._id === currentUser._id}
-                          className={`btn-secondary btn-sm ${u.isSuspended ? 'btn-success-outline' : 'btn-danger-outline'}`}
-                          data-testid={`suspend-user-btn-${u._id}`}
-                        >
-                          {u.isSuspended ? <><Unlock size={13} /> Restore</> : <><Lock size={13} /> Suspend</>}
-                        </button>
-                      </div>
-                    )}
+                      {isAdmin && (
+                        <>
+                          <select
+                            value={u.role}
+                            onChange={(e) => handleRoleChange(u._id, e.target.value)}
+                            disabled={processingId === u._id || u._id === currentUser._id}
+                            className="admin-select"
+                            aria-label={`Role for ${u.fullName}`}
+                            data-testid={`role-select-${u._id}`}
+                          >
+                            <option value="student">Student</option>
+                            <option value="pans_exec">PANS Exec</option>
+                            <option value="moderator">Moderator</option>
+                            <option value="admin">Admin</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSuspend(u._id)}
+                            disabled={processingId === u._id || u._id === currentUser._id}
+                            className={`btn-secondary btn-sm ${u.isSuspended ? 'btn-success-outline' : 'btn-danger-outline'}`}
+                            data-testid={`suspend-user-btn-${u._id}`}
+                          >
+                            {u.isSuspended ? <><Unlock size={13} /> Restore</> : <><Lock size={13} /> Suspend</>}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))}
 
@@ -1599,6 +1594,15 @@ export default function AdminConsole({
                             {rep.targetPreview}
                           </div>
                         )}
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          style={{ marginTop: '6px' }}
+                          onClick={() => setContextReportId(rep._id)}
+                          data-testid={`report-context-btn-${rep._id}`}
+                        >
+                          <ExternalLink size={12} /> View Context
+                        </button>
                         {rep.description && (
                           <p className="admin-row-meta">
                             &ldquo;{rep.description}&rdquo;
@@ -2093,19 +2097,32 @@ export default function AdminConsole({
                 <h3 className="admin-section-title">Staff Activity Log</h3>
                 <span className="admin-section-meta">{auditLogs.length} entries</span>
               </div>
-              <select
-                value={auditActionFilter}
-                onChange={(e) => setAuditActionFilter(e.target.value)}
-                className="admin-select"
-                aria-label="Filter audit actions"
-              >
-                <option value="all">All Actions</option>
-                <option value="user_role_updated">Role Updated</option>
-                <option value="user_suspended">User Suspended</option>
-                <option value="verifications_bulk_approved">Bulk Approvals</option>
-                <option value="report_resolved">Report Resolved</option>
-                <option value="broadcast_sent">Broadcast Sent</option>
-              </select>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <select
+                  value={auditActionFilter}
+                  onChange={(e) => setAuditActionFilter(e.target.value)}
+                  className="admin-select"
+                  aria-label="Filter audit actions"
+                >
+                  <option value="all">All Actions</option>
+                  <option value="user_role_updated">Role Updated</option>
+                  <option value="user_suspended">User Suspended</option>
+                  <option value="user_muted">User Muted</option>
+                  <option value="user_warned">User Warned</option>
+                  <option value="verifications_bulk_approved">Bulk Approvals</option>
+                  <option value="report_resolved">Report Resolved</option>
+                  <option value="broadcast_sent">Broadcast Sent</option>
+                  <option value="system_settings_updated">Settings Updated</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => downloadAuditLogsCsv(token, auditActionFilter).catch((err) => handlePanelFeedback('error', err.message))}
+                  data-testid="export-audit-csv-btn"
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+              </div>
             </div>
 
             {auditLogs.length === 0 ? (
@@ -2161,6 +2178,31 @@ export default function AdminConsole({
         {activeTab === 'analytics' && isAdmin && (
           <AnalyticsPanel token={token} currentUser={currentUser} embedded />
         )}
+
+        {/* NEW END-TO-END ADMIN SYSTEMS */}
+        {activeTab === 'content' && (
+          <AdminContentPanel token={token} onFeedback={handlePanelFeedback} />
+        )}
+        {activeTab === 'vaultmod' && (
+          <AdminVaultPanel token={token} onFeedback={handlePanelFeedback} />
+        )}
+        {activeTab === 'trash' && (
+          <AdminTrashPanel token={token} onFeedback={handlePanelFeedback} />
+        )}
+        {activeTab === 'announcements' && isAdmin && (
+          <AnnouncementsSection user={currentUser} token={token} />
+        )}
+        {activeTab === 'faqfeedback' && isAdmin && (
+          <AdminFaqFeedbackPanel token={token} onFeedback={handlePanelFeedback} />
+        )}
+        {activeTab === 'points' && isAdmin && (
+          <AdminPointsPanel token={token} onFeedback={handlePanelFeedback} />
+        )}
+        {activeTab === 'settings' && isAdmin && (
+          <AdminSettingsPanel token={token} onFeedback={handlePanelFeedback} />
+        )}
+      </div>
+      </div>
       </div>
 
       {/* SIDE-BY-SIDE VERIFICATION REVIEW MODAL */}
@@ -2471,6 +2513,21 @@ export default function AdminConsole({
           </div>
         </div>
       )}
+
+      <AdminUserActionsModal
+        user={managingUser}
+        token={token}
+        isAdmin={isAdmin}
+        onClose={() => setManagingUser(null)}
+        onUpdated={() => loadUsers(userPage)}
+        onFeedback={handlePanelFeedback}
+      />
+
+      <AdminReportContextModal
+        reportId={contextReportId}
+        token={token}
+        onClose={() => setContextReportId(null)}
+      />
     </div>
   );
 }

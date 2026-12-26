@@ -458,8 +458,8 @@ export default function App() {
 
       {/* Main Body */}
       <div className="app-body">
-        {/* Sidebar */}
-        {!isLockedUnverified && (
+        {/* Sidebar (hidden inside dedicated Admin Console sidebar shell) */}
+        {!isLockedUnverified && !(activeView === 'admin' && isStaff) && (
         <aside className="sidebar" aria-label="Primary navigation">
           <div className="nav-group-label">Main</div>
           <a
@@ -747,8 +747,14 @@ export default function App() {
               {/* Daily Dose Quizzes & Side Quests (EPIC-019 & EPIC-020) */}
               {activeView === 'quizzes' && <QuizQuestsSection user={user} token={token} />}
 
-              {/* Admin Console & Verification Queue (EPIC-016 & EPIC-017) */}
-              {activeView === 'admin' && isStaff && <AdminConsole token={token} currentUser={user} />}
+              {/* Admin Console & Verification Queue (dedicated sidebar shell) */}
+              {activeView === 'admin' && isStaff && (
+                <AdminConsole
+                  token={token}
+                  currentUser={user}
+                  onExitAdmin={() => setActiveView('feed')}
+                />
+              )}
 
               {/* Clean Home Feed View */}
               {activeView === 'feed' && (
@@ -897,8 +903,8 @@ export default function App() {
         onAdminAuthSuccess={handleAdminAuthSuccess}
       />
 
-      {/* Mobile Bottom Navigation Bar */}
-      {user && !isLockedUnverified && (
+      {/* Mobile Bottom Navigation Bar (hidden inside Admin Console) */}
+      {user && !isLockedUnverified && !(activeView === 'admin' && isStaff) && (
         <nav className="mobile-nav" data-testid="mobile-nav" aria-label="Mobile navigation">
           <button
             type="button"

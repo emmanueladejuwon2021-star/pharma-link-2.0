@@ -37,6 +37,16 @@ async function requireAuth(req, res, next) {
       });
     }
 
+    if (user.tokensRevokedAt && decoded.iat) {
+      const revokedSec = Math.floor(new Date(user.tokensRevokedAt).getTime() / 1000);
+      if (decoded.iat <= revokedSec) {
+        return res.status(401).json({
+          success: false,
+          message: 'Your session was revoked by an administrator. Please sign in again.'
+        });
+      }
+    }
+
     req.user = user;
     // Throttled presence heartbeat (max once per 60s per user)
     const lastMs = user.lastActiveAt ? new Date(user.lastActiveAt).getTime() : 0;
@@ -47,6 +57,25 @@ async function requireAuth(req, res, next) {
   } catch (error) {
     next(error);
   }
+}
+
+function requireNotMuted(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  if (req.user.role === 'admin' || req.user.isSuperAdmin) {
+    return next();
+  }
+  if (req.user.mutedUntil) {
+    const until = new Date(req.user.mutedUntil);
+    if (until.getTime() > Date.now()) {
+      return res.status(403).json({
+        success: false,
+        message: `Your account is temporarily muted until ${until.toLocaleString()}.`
+      });
+    }
+  }
+  return next();
 }
 
 function requireRole(...allowedRoles) {
@@ -94,6 +123,7 @@ function requireVerified(req, res, next) {
 
 module.exports = {
   requireAuth,
+  requireNotMuted,
   requireRole,
   requireVerified
 };
